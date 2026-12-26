@@ -92,6 +92,15 @@ Select **SSH** on Start or **File → Stream over SSH…**. Enter an SSH alias
 or `user@host`. Select **Choose key…** if the host needs a specific identity.
 SSH must recognise the host key and authenticate without a prompt.
 
+Select **Save host…** and enter a name to reuse the address and optional key
+path. You can do this before you connect or select a service. Chainsaw saves
+the profile in `~/.chainsaw/ssh-hosts/`. It does not copy the private key.
+
+Select a profile in **Saved hosts** to use it for any SSH source. To update
+it, edit the address or key, select **Save host…** and confirm the same name.
+**Forget…** removes the profile. Existing bookmarks keep their own connection
+settings. Entries labelled **Bookmark** come from those bookmarks.
+
 - **System services** and **User services** list running systemd services.
   Select **Connect**, search for a unit, select it and choose **Follow**.
   User services belong to the SSH account.
