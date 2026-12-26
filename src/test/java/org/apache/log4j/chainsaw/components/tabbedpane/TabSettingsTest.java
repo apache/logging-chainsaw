@@ -18,18 +18,54 @@ package org.apache.log4j.chainsaw.components.tabbedpane;
 
 import static org.junit.Assert.*;
 
-import com.owlike.genson.Genson;
+import java.awt.GraphicsEnvironment;
+import java.nio.file.Files;
+import javax.swing.SwingUtilities;
+import org.apache.log4j.chainsaw.logui.LogUI;
+import org.apache.log4j.chainsaw.prefs.SettingsManager;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 public class TabSettingsTest {
+    @Rule
+    public TemporaryFolder home = new TemporaryFolder();
+
     @Test
-    public void preservesSupportedTabsWhenReadingLegacyPreferences() {
-        Genson json = new Genson();
-        SavableTabSetting tabs =
-                json.deserialize("{\"welcome\":true,\"zeroconf\":true,\"chainsawLog\":true}", SavableTabSetting.class);
-        assertTrue(tabs.isWelcome());
-        assertTrue(tabs.isChainsawLog());
-        String saved = json.serialize(tabs);
-        assertFalse(saved, saved.contains("zeroconf"));
+    public void startupDoesNotRequireGenson() {
+        assertNull(getClass().getClassLoader().getResource("com/owlike/genson/Genson.class"));
+    }
+
+    @Test
+    public void startupIgnoresLegacyFlagsAndKeepsDiagnosticsAvailable() throws Exception {
+        org.junit.Assume.assumeFalse(GraphicsEnvironment.isHeadless());
+        String previous = System.setProperty("user.home", home.getRoot().getAbsolutePath());
+        try {
+            var legacy = Files.createDirectory(home.getRoot().toPath().resolve(".chainsaw"))
+                    .resolve("tab-settings.json");
+            String flags = "{\"welcome\":false,\"zeroconf\":true,\"chainsawLog\":true}";
+            for (boolean existing : new boolean[] {false, true}) {
+                if (existing) Files.writeString(legacy, flags);
+                SwingUtilities.invokeAndWait(() -> {
+                    var settings = new SettingsManager();
+                    var ui = new LogUI(settings);
+                    try {
+                        ui.activateViewer();
+                        assertTrue(ui.getSources().isEmpty());
+                        assertEquals(1, ui.getTabbedPane().getTabCount());
+                        assertEquals("Start", ui.getTabbedPane().getTitleAt(0));
+                        ui.showChainsawLogs();
+                        assertNotNull(ui.getCurrentLogPanel());
+                        settings.saveAllSettings();
+                    } finally {
+                        ui.dispose();
+                    }
+                });
+                if (existing) assertEquals(flags, Files.readString(legacy));
+                else assertFalse(Files.exists(legacy));
+            }
+        } finally {
+            System.setProperty("user.home", previous);
+        }
     }
 }
