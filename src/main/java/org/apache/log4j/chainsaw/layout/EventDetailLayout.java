@@ -183,6 +183,13 @@ public class EventDetailLayout {
     public String format(ChainsawLoggingEvent event, JavaStackTrace parts) {
         Map<String, String> valuesMap = new HashMap<>();
         valuesMap.put("level", event.m_level.toString());
+        valuesMap.put(
+                "severityStyle",
+                switch (event.m_level) {
+                    case ERROR, FATAL -> "failure";
+                    case WARN -> "warning";
+                    default -> "muted";
+                });
         valuesMap.put("logger", event.m_logger);
         valuesMap.put("time", event.m_timestamp.atZone(ZoneId.systemDefault()).format(m_dateFormat));
         valuesMap.put("millisdelta", event.getProperty(ChainsawConstants.MILLIS_DELTA_COL_NAME_LOWERCASE));
@@ -206,14 +213,40 @@ public class EventDetailLayout {
         valuesMap.replaceAll((key, value) -> escape(value));
         String service = event.getProperty("SERVICE");
         valuesMap.put("service", service == null ? "" : escape(service) + " &nbsp;·&nbsp; ");
-        valuesMap.put("headline", escape(parts.message).replace("\n", "<br>"));
+        if (m_conversionPattern.contains("${headline}")) {
+            valuesMap.put("headline", escape(parts.message).replace("\n", "<br>"));
+        }
+        if (m_conversionPattern.contains("${summaryMessage}")) {
+            valuesMap.put("summaryMessage", summaryMessage(parts.message));
+        }
+        if (m_conversionPattern.contains("${origin}")) {
+            String logger = valuesMap.get("logger");
+            String thread = valuesMap.get("thread");
+            String origin = logger.isBlank() ? thread : thread.isBlank() ? logger : logger + " &nbsp;·&nbsp; " + thread;
+            valuesMap.put(
+                    "origin",
+                    origin.isBlank() ? "" : "<div class=\"muted\" style=\"margin-top: 6px\">" + origin + "</div>");
+        }
         String failure = parts.original.isEmpty() || parts.original.equals(parts.cause)
                 ? ""
                 : "<div style=\"margin-top: 6px\"><b>Outer exception</b> &nbsp;" + escape(parts.original) + "</div>";
         String cause = parts.cause.isEmpty()
                 ? ""
-                : "<div style=\"margin-top: 6px\"><b>Root cause</b><br>" + escape(parts.cause) + "</div>";
+                : "<div style=\"margin-top: 10px\"><span class=\"muted\">Root cause</span><br><b class=\"failure\">"
+                        + escape(parts.cause) + "</b></div>";
         valuesMap.put("cause", cause + failure);
         return new StrSubstitutor(valuesMap).replace(m_conversionPattern);
+    }
+
+    private static String summaryMessage(String body) {
+        if (body.isEmpty()) return "";
+        String text = body.replace("\r\n", "\n").replace('\r', '\n');
+        int firstBreak = text.indexOf('\n');
+        String title = firstBreak < 0 ? text : text.substring(0, firstBreak);
+        String headline = "<div style=\"margin-top: 10px; font-size: 120%\"><b>" + escape(title) + "</b></div>";
+        if (firstBreak < 0) return headline;
+        String rest =
+                escape(text.substring(firstBreak + 1)).replace("\n", "<br>").replace("\t", "&nbsp;&nbsp;");
+        return headline + "<div style=\"margin-top: 6px; font-family: monospace\">" + rest + "</div>";
     }
 }

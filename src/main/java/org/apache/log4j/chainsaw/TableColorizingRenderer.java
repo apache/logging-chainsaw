@@ -325,12 +325,8 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                         ? loggingEventWrapper.getLoggingEvent().getMessageBody()
                         : null;
                 String thisString = body == null ? value.toString().trim() : body;
-                if (plain
-                        && !wrap
-                        && thisString.indexOf('\n') < 0
-                        && thisString.indexOf('\r') < 0
-                        && thisString.indexOf('\t') < 0
-                        && table.getRowHeight(row) == table.getRowHeight()) {
+                if (!wrap) thisString = compactMessage(thisString, width);
+                if (plain && !wrap && table.getRowHeight(row) == table.getRowHeight()) {
                     label.setText(preview(thisString, width, label.getFontMetrics(label.getFont()), false));
                     component = label;
                     break;
@@ -760,6 +756,29 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
       return Math.max(ChainsawConstants.DEFAULT_ROW_HEIGHT, (int) height);
      }
      */
+
+    // Keep multiline events readable in a fixed-height row. The original remains available in Details.
+    private static String compactMessage(String text, int width) {
+        if (text.indexOf('\n') < 0 && text.indexOf('\r') < 0 && text.indexOf('\t') < 0) return text;
+        // A large trace may be repainted many times. Only assemble the visible prefix.
+        long limit = Math.max(1024, 2L * width + 128);
+        var result = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            if (result.length() >= limit && !Character.isLowSurrogate(text.charAt(i))) {
+                result.append('…');
+                break;
+            }
+            char c = text.charAt(i);
+            if (c == '\n' || c == '\r') {
+                if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') i++;
+                result.append(" ↵ ");
+                while (i + 1 < text.length() && (text.charAt(i + 1) == ' ' || text.charAt(i + 1) == '\t')) i++;
+            } else {
+                result.append(c == '\t' ? ' ' : c);
+            }
+        }
+        return result.toString();
+    }
 
     // Limit styled-document layout to the visible prefix. Keep extra text for glyph rounding
     // and bold highlights. Complex scripts and wrapped cells need the complete layout.

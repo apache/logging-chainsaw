@@ -16,9 +16,13 @@
  */
 package org.apache.log4j.chainsaw.components.logpanel;
 
+import com.formdev.flatlaf.FlatLaf;
+import java.awt.Color;
 import java.awt.Font;
 import java.util.function.Consumer;
 import javax.swing.*;
+import javax.swing.text.html.HTMLDocument;
+import javax.swing.text.html.StyleSheet;
 import org.apache.log4j.chainsaw.JTextComponentFormatter;
 import org.apache.log4j.chainsaw.layout.EventDetailLayout;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
@@ -26,6 +30,19 @@ import org.apache.log4j.chainsaw.logevents.ContextField;
 import org.apache.log4j.chainsaw.logevents.JavaStackTrace;
 
 final class DetailView {
+    private static final Color DARK_PAPER = new Color(0x181C24);
+    private static final StyleSheet LIGHT_SUMMARY = summaryStyles("#192438", "#51617b", "#b22335", "#91530a");
+    private static final StyleSheet DARK_SUMMARY = summaryStyles("#ebeff7", "#a8b6ce", "#ff9292", "#ffca76");
+
+    private static StyleSheet summaryStyles(String ink, String muted, String failure, String warning) {
+        var styles = new StyleSheet();
+        styles.addRule("body { color: " + ink + "; }");
+        styles.addRule(".muted { color: " + muted + "; }");
+        styles.addRule(".failure { color: " + failure + "; }");
+        styles.addRule(".warning { color: " + warning + "; }");
+        return styles;
+    }
+
     private final JEditorPane pane;
     private final EventDetailLayout layout;
     private final TraceNavigation navigation;
@@ -136,6 +153,12 @@ final class DetailView {
             pane.setText(
                     event == null ? "<html>Select an event to see its details.</html>" : layout.format(event, parts));
             JTextComponentFormatter.applySystemFontAndSize(pane);
+            if (UIManager.getLookAndFeel() instanceof FlatLaf) {
+                boolean dark = FlatLaf.isLafDark();
+                pane.setBackground(dark ? DARK_PAPER : Color.WHITE);
+                var document = (HTMLDocument) pane.getDocument();
+                document.getStyleSheet().addStyleSheet(dark ? DARK_SUMMARY : LIGHT_SUMMARY);
+            }
         } else {
             if (!stack.isSelected()) pane.setEditorKit(JEditorPane.createEditorKitForContentType("text/plain"));
             pane.setFont(new Font(

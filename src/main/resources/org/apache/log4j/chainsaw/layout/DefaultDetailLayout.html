@@ -15,9 +15,9 @@
  limitations under the License.
 
 -->
-<html><body style="margin: 6px 10px">
-<div><b>${level}</b> &nbsp; ${service}${time}</div>
-<div style="margin-top: 6px; font-size: 110%"><b>${headline}</b></div>
+<html><body style="margin: 12px 16px">
+<div><b class="${severityStyle}">${service}${level}</b> &nbsp; <span class="muted">${time}</span></div>
+${summaryMessage}
+${origin}
 ${cause}
-<div style="margin-top: 8px"><b>Logger</b> &nbsp; ${logger} &nbsp; ${thread}</div>
 </body></html>
