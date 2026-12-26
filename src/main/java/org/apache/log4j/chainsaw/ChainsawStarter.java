@@ -25,7 +25,7 @@ import java.security.Policy;
 import java.util.Properties;
 import javax.swing.*;
 import org.apache.log4j.chainsaw.components.splash.SplashViewer;
-import org.apache.log4j.chainsaw.logui.LogUI;
+import org.apache.log4j.chainsaw.logui.ChainsawWindows;
 import org.apache.log4j.chainsaw.osx.OSXIntegration;
 import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
@@ -95,9 +95,7 @@ public class ChainsawStarter {
             });
         }
 
-        final LogUI logUI = new LogUI(settingsManager);
         final LoggerContext ctx = (LoggerContext) org.apache.logging.log4j.LogManager.getContext(false);
-        logUI.chainsawAppender = ctx.getConfiguration().getAppender("chainsaw");
 
         if (configuration.getBoolean("showSplash", true)) {
             splashViewer.showSplash();
@@ -118,7 +116,9 @@ public class ChainsawStarter {
 
         EventQueue.invokeLater(() -> {
             try {
-                logUI.activateViewer();
+                ChainsawWindows.application(
+                                settingsManager, ctx.getConfiguration().getAppender("chainsaw"))
+                        .newWindow();
             } finally {
                 splashViewer.removeSplash();
             }

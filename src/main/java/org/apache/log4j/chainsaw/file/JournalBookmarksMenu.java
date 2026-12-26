@@ -61,7 +61,7 @@ public final class JournalBookmarksMenu extends JMenu {
         refresh();
     }
 
-    private void refresh() {
+    public void refresh() {
         removeAll();
         var browse = add("Open bookmarks…");
         browse.setAccelerator(KeyStroke.getKeyStroke(

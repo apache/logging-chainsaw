@@ -39,7 +39,6 @@ import org.apache.log4j.chainsaw.dnd.FileDnDTarget;
 import org.apache.log4j.chainsaw.file.StartPanel;
 import org.apache.log4j.chainsaw.help.HelpManager;
 import org.apache.log4j.chainsaw.icons.ChainsawIcons;
-import org.apache.log4j.chainsaw.osx.OSXIntegration;
 import org.apache.log4j.chainsaw.prefs.MRUFileList;
 import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
@@ -83,8 +82,7 @@ public class LogUI extends JFrame {
     private ChainsawStatusBar statusBar;
     private ApplicationPreferenceModelPanel applicationPreferenceModelPanel;
     private final Map<String, Component> panelMap = new HashMap<>();
-    public ChainsawAppender chainsawAppender;
-    private LogPanel diagnostics;
+    LogPanel diagnostics;
     private SettingsManager settingsManager;
     private final List<TextLogSource> sources = new ArrayList<>();
 
@@ -101,7 +99,14 @@ public class LogUI extends JFrame {
         return recent;
     }
 
-    private final ShutdownManager shutdownManager;
+    private final ChainsawWindows windows;
+    private boolean closing;
+    private java.beans.PropertyChangeListener helpListener;
+
+    public JMenuItem newWindowItem() {
+        return windows.newWindowItem();
+    }
+
     private LogUIPanelBuilder logUIPanelBuilder;
     private final ApplicationPreferenceModel applicationPreferenceModel;
 
@@ -110,11 +115,16 @@ public class LogUI extends JFrame {
      * the Menu bar
      */
     public LogUI(SettingsManager settingsManager) {
+        this(settingsManager, new ChainsawWindows(settingsManager, true, () -> true, () -> {}));
+    }
+
+    LogUI(SettingsManager settingsManager, ChainsawWindows windows) {
         super("Chainsaw");
+        this.windows = windows;
 
         this.settingsManager = settingsManager;
         this.configuration = settingsManager.getGlobalConfiguration();
-        recent = new MRUFileList(configuration);
+        recent = windows.recent;
         applicationPreferenceModel = new ApplicationPreferenceModel(settingsManager.getGlobalConfiguration());
 
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
@@ -126,8 +136,6 @@ public class LogUI extends JFrame {
                 taskbar.setIconImage(ChainsawIcons.APPLICATION_ICONS.getFirst());
             }
         }
-
-        shutdownManager = new ShutdownManager(this, configuration, sources, shutdownListenerList);
     }
 
     /**
@@ -174,8 +182,6 @@ public class LogUI extends JFrame {
                 settingsManager,
                 applicationPreferenceModel,
                 statusBar);
-
-        OSXIntegration.init(this);
     }
 
     /**
@@ -247,7 +253,7 @@ public class LogUI extends JFrame {
             if (selected instanceof StartPanel) tabbedPane.remove(selected);
             if (!panel.isDocked()) {
                 panel.showUndockedWindow();
-                if (tabbedPane.getTabCount() == 0) newTab();
+                if (!closing && tabbedPane.getTabCount() == 0) newTab();
             } else {
                 displayPanel(existing.getName(), true);
                 tabbedPane.setSelectedComponent(panel);
@@ -324,8 +330,8 @@ public class LogUI extends JFrame {
             source.removeChainsawEventBatchListener(panel);
         }
         if (panel == diagnostics) {
-            if (chainsawAppender != null) chainsawAppender.setBatchListener(null);
             diagnostics = null;
+            windows.updateDiagnostics();
         }
         // Removing a hovered component does not always dispatch a mouse exit.
         ToolTipManager.sharedInstance()
@@ -333,7 +339,7 @@ public class LogUI extends JFrame {
                         panel, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false));
         logUIPanelBuilder.release(panel);
         tabbedPane.remove(panel);
-        if (tabbedPane.getTabCount() == 0) newTab();
+        if (!closing && tabbedPane.getTabCount() == 0) newTab();
         chainsawToolBarAndMenus.stateChange();
     }
 
@@ -353,7 +359,8 @@ public class LogUI extends JFrame {
          * Setup a listener on the HelpURL property and automatically change the WelcomePages URL
          * to it.
          */
-        HelpManager.getInstance().addPropertyChangeListener("helpURL", evt -> {
+        helpListener = evt -> {
+            if (windows.active() != this) return;
             URL newURL = (URL) evt.getNewValue();
 
             if (newURL != null) {
@@ -361,7 +368,8 @@ public class LogUI extends JFrame {
                 welcomePanel.setURL(newURL);
                 ensureWelcomePanelVisible();
             }
-        });
+        };
+        HelpManager.getInstance().addPropertyChangeListener("helpURL", helpListener);
     }
 
     /**
@@ -470,7 +478,14 @@ public class LogUI extends JFrame {
 
         addWindowListener(new WindowAdapter() {
             public void windowClosing(WindowEvent event) {
-                exit();
+                windows.close(LogUI.this);
+            }
+
+            @Override
+            public void windowActivated(WindowEvent event) {
+                if (closing || windows.active() == LogUI.this) return;
+                windows.activate(LogUI.this);
+                chainsawToolBarAndMenus.refreshBookmarks();
             }
         });
         preferencesFrame.setTitle("'Application-wide Preferences");
@@ -486,6 +501,14 @@ public class LogUI extends JFrame {
 
         pack();
         loadSettings();
+        var previous = windows.active();
+        if (previous != null) {
+            var area = previous.getGraphicsConfiguration().getBounds();
+            setLocation(
+                    Math.min(previous.getX() + 24, area.x + area.width - getWidth()),
+                    Math.min(previous.getY() + 24, area.y + area.height - getHeight()));
+        }
+        windows.activate(this);
 
         tabbedPane.addMouseListener(createTabPopupListener());
 
@@ -543,7 +566,7 @@ public class LogUI extends JFrame {
             int suffix = 2;
             while (panelMap.containsKey(name)) name = "Chainsaw logs (" + suffix++ + ")";
             diagnostics = logUIPanelBuilder.buildLogPanel(false, name, null);
-            if (chainsawAppender != null) chainsawAppender.setBatchListener(diagnostics);
+            windows.updateDiagnostics();
         }
         if (!diagnostics.isDocked()) {
             var window = SwingUtilities.getWindowAncestor(diagnostics);
@@ -563,8 +586,7 @@ public class LogUI extends JFrame {
     }
 
     public boolean canCloseSelectedTab() {
-        return tabbedPane.getSelectedComponent() != null
-                && !(tabbedPane.getTabCount() == 1 && tabbedPane.getSelectedComponent() instanceof StartPanel);
+        return tabbedPane.getSelectedComponent() != null;
     }
 
     public void closeSelectedTab() {
@@ -572,12 +594,15 @@ public class LogUI extends JFrame {
     }
 
     private void closeComponent(Component tab) {
+        if (tabbedPane.getTabCount() == 1 && tabbedPane.getSelectedComponent() == tab) {
+            windows.close(this);
+            return;
+        }
         if (tab instanceof LogPanel panel) {
             closeTab(panel);
         } else if (tabbedPane.indexOfComponent(tab) >= 0) {
-            if (tabbedPane.getTabCount() == 1 && tab instanceof StartPanel) return;
             tabbedPane.remove(tab);
-            if (tabbedPane.getTabCount() == 0) newTab();
+            if (!closing && tabbedPane.getTabCount() == 0) newTab();
             chainsawToolBarAndMenus.stateChange();
         }
     }
@@ -638,15 +663,31 @@ public class LogUI extends JFrame {
      * Exits the application, ensuring Settings are saved.
      */
     public boolean exit() {
-        saveWindowSettings();
-        for (Component comp : panelMap.values()) {
-            if (comp instanceof LogPanel) {
-                ((LogPanel) comp).saveSettings();
-            }
-        }
+        return windows.quit();
+    }
 
-        settingsManager.saveAllSettings();
-        return shutdownManager.shutdown();
+    void notifyShutdown() {
+        for (var listener : shutdownListenerList.getListeners(ShutdownListener.class)) listener.shuttingDown();
+    }
+
+    @Override
+    public void dispose() {
+        if (closing) return;
+        closing = true;
+        windows.remove(this);
+        try {
+            saveWindowSettings();
+            if (helpListener != null) HelpManager.getInstance().removePropertyChangeListener("helpURL", helpListener);
+            applicationPreferenceModel.release();
+            if (chainsawToolBarAndMenus != null) chainsawToolBarAndMenus.release();
+            for (var component : List.copyOf(panelMap.values())) {
+                if (component instanceof LogPanel panel) closeTab(panel);
+            }
+            preferencesFrame.dispose();
+            settingsManager.saveAllSettings();
+        } finally {
+            super.dispose();
+        }
     }
 
     Map<String, Boolean> getPanels() {
@@ -767,7 +808,7 @@ public class LogUI extends JFrame {
                 var panel = getCurrentLogPanel();
                 if (panel == null) return;
                 displayPanel(panel.getIdentifier(), false);
-                if (tabbedPane.getTabCount() == 0) newTab();
+                if (!closing && tabbedPane.getTabCount() == 0) newTab();
                 chainsawToolBarAndMenus.stateChange();
             }
         };

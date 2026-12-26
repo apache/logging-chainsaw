@@ -19,7 +19,6 @@ package org.apache.log4j.chainsaw.components.tabbedpane;
 import java.awt.*;
 import javax.swing.*;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
-import org.apache.log4j.chainsaw.file.StartPanel;
 
 /**
  * The only reason this class is needed is because
@@ -97,13 +96,6 @@ public class ChainsawTabbedPane extends JTabbedPane {
 
     private void updateHeaderControls() {
         if (closeHandler == null) return;
-        if (getTabCount() <= 2) {
-            for (int i = 0; i < getTabCount(); i++) {
-                if (getComponentAt(i) instanceof StartPanel && getTabComponentAt(i) instanceof JPanel header) {
-                    header.getComponent(1).setVisible(getTabCount() > 1);
-                }
-            }
-        }
         var old = plus.getParent();
         if (getTabCount() == 0) {
             if (old != null) old.remove(plus);

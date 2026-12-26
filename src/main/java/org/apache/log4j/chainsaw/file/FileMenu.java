@@ -40,6 +40,11 @@ public class FileMenu extends JMenu {
     private final Action exitAction;
     private final Action loadLog4JAction;
     private final JMenuItem closeTab;
+    private final Runnable recentChanged;
+
+    public void release(LogUI ui) {
+        ui.recentFiles().removeChangeListener(recentChanged);
+    }
 
     public void setCloseEnabled(boolean enabled) {
         closeTab.setEnabled(enabled);
@@ -97,6 +102,7 @@ public class FileMenu extends JMenu {
 
         JMenuItem menuItemExit = new JMenuItem(exitAction);
 
+        add(logUI.newWindowItem());
         var newTab = add("New Tab");
         newTab.setAccelerator(KeyStroke.getKeyStroke(
                 KeyEvent.VK_T, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
@@ -168,7 +174,8 @@ public class FileMenu extends JMenu {
         add("Save investigation…").addActionListener(e -> InvestigationPanel.save(logUI));
         addSeparator();
         var recent = new JMenu("Recently opened");
-        logUI.recentFiles().onChange(() -> buildMRUMenu(recent, logUI));
+        recentChanged = () -> buildMRUMenu(recent, logUI);
+        logUI.recentFiles().onChange(recentChanged);
         buildMRUMenu(recent, logUI);
         add(recent);
         if (!OSXIntegration.IS_OSX) {

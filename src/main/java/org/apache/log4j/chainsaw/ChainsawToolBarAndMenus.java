@@ -64,6 +64,15 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
     private final JCheckBoxMenuItem toggleDetailMenuItem = new JCheckBoxMenuItem();
     private final JCheckBoxMenuItem toggleCyclicMenuItem = new JCheckBoxMenuItem();
     private final FileMenu fileMenu;
+
+    public void release() {
+        fileMenu.release(logui);
+    }
+
+    public void refreshBookmarks() {
+        bookmarks.refresh();
+    }
+
     private final JournalBookmarksMenu bookmarks;
     private final JCheckBoxMenuItem toggleStatusBarCheck = new JCheckBoxMenuItem();
     private final JMenu viewMenu = new JMenu("View");
@@ -769,7 +778,9 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
         action.putValue(
                 Action.ACCELERATOR_KEY,
                 KeyStroke.getKeyStroke(
-                        KeyEvent.VK_N, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
+                        KeyEvent.VK_N,
+                        Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
+                                | java.awt.event.InputEvent.SHIFT_DOWN_MASK));
 
         return action;
     }
