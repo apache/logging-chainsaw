@@ -32,6 +32,76 @@ public class SshBookmarksTest {
     public TemporaryFolder home = new TemporaryFolder();
 
     @Test
+    public void journalEditorCopiesTheChosenHostAndClearsItsKeyWhenTheAddressChanges() throws Exception {
+        var key = home.newFile("identity").toPath();
+        SwingUtilities.invokeAndWait(() -> {
+            var host = new javax.swing.JTextField("old");
+            var identity = new javax.swing.JTextField("old key");
+            var picker = JournalBookmarksMenu.hostPicker(
+                    java.util.Map.of("Lab", new RemoteHost("dev@demo", key)), host, identity);
+            assertEquals("old", host.getText());
+            picker.setSelectedIndex(1);
+            assertEquals("dev@demo", host.getText());
+            assertEquals(key.toString(), identity.getText());
+            host.setText("other");
+            assertEquals("", identity.getText());
+            assertEquals(0, picker.getSelectedIndex());
+        });
+    }
+
+    @Test
+    public void namedHostsSurviveRestartWithoutBookmarksOrKeyContents() throws Exception {
+        var root = home.getRoot().toPath();
+        var key = home.newFile("test key").toPath();
+        Files.writeString(key, "private key sentinel");
+        var store = new SshHostStore(root);
+        var endpoint = new RemoteHost("dev@demo", key);
+        store.save("Lab", endpoint, false);
+        assertTrue(new BookmarkLibrary(root).entries().isEmpty());
+        assertEquals(java.util.Map.of("Lab", endpoint), new SshHostStore(root).load());
+        assertFalse(Files.readString(root.resolve("ssh-hosts/Lab.properties")).contains("private key sentinel"));
+        var other = new RemoteHost("demo", null);
+        assertThrows(java.nio.file.FileAlreadyExistsException.class, () -> store.save("Lab", other, false));
+        assertThrows(IllegalArgumentException.class, () -> store.save("../outside", other, false));
+        assertThrows(IllegalArgumentException.class, () -> store.remove("../outside"));
+        assertEquals(endpoint, store.load().get("Lab"));
+        new JournalBookmark("Checks", "demo", "checks.service", "", false).save(root.resolve("journals"));
+        store.save("Lab", other, true);
+        assertEquals(other, store.load().get("Lab"));
+        store.remove("Lab");
+        assertTrue(store.load().isEmpty());
+        assertEquals(List.of(other), new BookmarkLibrary(root).hosts());
+    }
+
+    @Test
+    public void pickerCanSaveBeforeDiscoveryAndReuseAHostAcrossSourceTypes() throws Exception {
+        var store = new SshHostStore(home.getRoot().toPath());
+        var key = home.newFile("identity").toPath();
+        var endpoint = new RemoteHost("dev@demo", key);
+        store.save("Lab", endpoint, false);
+        SwingUtilities.invokeAndWait(() -> {
+            var picker = new SshSources(null, List.of(endpoint, new RemoteHost("dev@demo", null)), store);
+            assertFalse(picker.saveHost.isEnabled());
+            picker.host.setText("new-alias");
+            assertTrue(picker.saveHost.isEnabled());
+            assertFalse(picker.save.isEnabled());
+            assertEquals(3, picker.savedHosts.getItemCount());
+            assertTrue(picker.savedHosts.getItemAt(1).contains("Lab"));
+            picker.savedHosts.setSelectedIndex(1);
+            assertTrue(picker.forgetHost.isEnabled());
+            for (var type : SshSources.Mode.values()) {
+                picker.mode.setSelectedItem(type);
+                assertEquals(endpoint.host(), picker.host.getText());
+                assertEquals(key, picker.key);
+                assertEquals(0, picker.items.getModel().getSize());
+            }
+            picker.savedHosts.setSelectedIndex(2);
+            assertNull(picker.key);
+            assertFalse(picker.forgetHost.isEnabled());
+        });
+    }
+
+    @Test
     public void openingAnSshBookmarkTwiceSelectsItsTabWithoutStartingAnotherReader() throws Exception {
         org.junit.Assume.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         String previous = System.getProperty("user.home");
