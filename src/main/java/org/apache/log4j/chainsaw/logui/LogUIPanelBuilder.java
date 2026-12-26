@@ -30,7 +30,6 @@ import org.apache.log4j.chainsaw.color.RuleColorizer;
 import org.apache.log4j.chainsaw.components.elements.TabIconHandler;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
 import org.apache.log4j.chainsaw.components.tabbedpane.ChainsawTabbedPane;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.log4j.chainsaw.source.TextLogSource;
 import org.apache.logging.log4j.LogManager;
@@ -72,6 +71,14 @@ public class LogUIPanelBuilder {
         allColorizers.put(ChainsawConstants.DEFAULT_COLOR_RULE_NAME, colorizer);
     }
 
+    void release(LogPanel panel) {
+        identifierPanels.remove(panel);
+        expressionTabs.remove(panel);
+        allColorizers.remove(panel.getIdentifier());
+        panel.release();
+        settingsManager.releaseTab(panel.getIdentifier());
+    }
+
     private int contextNumber;
 
     private List<org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent> sourceHistory() {
@@ -86,7 +93,9 @@ public class LogUIPanelBuilder {
         var history = sourceHistory();
         LogPanel tab = buildLogPanel(true, title, null);
         expressionTabs.add(rule, tab, history);
-        EventQueue.invokeLater(() -> tabbedPane.setSelectedComponent(tab));
+        EventQueue.invokeLater(() -> {
+            if (tabbedPane.indexOfComponent(tab) >= 0) tabbedPane.setSelectedComponent(tab);
+        });
         return tab;
     }
 
@@ -116,14 +125,11 @@ public class LogUIPanelBuilder {
             }
         }
 
-        TabIconHandler iconHandler = new TabIconHandler(ident, tabbedPane);
+        TabIconHandler iconHandler = new TabIconHandler(thisPanel, tabbedPane);
         thisPanel.addEventCountListener(iconHandler);
-
-        tabbedPane.addChangeListener(iconHandler);
 
         PropertyChangeListener toolbarMenuUpdateListener = evt -> chainsawToolBarAndMenus.stateChange();
 
-        thisPanel.addPropertyChangeListener(toolbarMenuUpdateListener);
         thisPanel.addPropertyChangeListener(toolbarMenuUpdateListener);
 
         thisPanel.addPropertyChangeListener("docked", evt -> {
@@ -151,7 +157,7 @@ public class LogUIPanelBuilder {
          */
 
         SwingUtilities.invokeLater(() -> {
-            tabbedPane.addANewTab(ident, thisPanel, new ImageIcon(ChainsawIcons.ANIM_RADIO_TOWER), false);
+            if (tabbedPane.indexOfComponent(thisPanel) < 0) return;
             thisPanel.layoutComponents();
         });
 

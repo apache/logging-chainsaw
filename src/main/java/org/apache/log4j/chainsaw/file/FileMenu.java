@@ -38,6 +38,12 @@ public class FileMenu extends JMenu {
     final Action docker;
     private final Action exitAction;
     private final Action loadLog4JAction;
+    private final JMenuItem closeTab;
+
+    public void setCloseEnabled(boolean enabled) {
+        closeTab.setEnabled(enabled);
+    }
+
     private final Action stopAction;
     private final Action reconnectAction;
     private final Action saveAction;
@@ -135,6 +141,13 @@ public class FileMenu extends JMenu {
         reconnectAction.setEnabled(false);
         add(reconnectAction);
         add(stopAction);
+        var close = new JMenuItem("Close Tab");
+        close.setAccelerator(KeyStroke.getKeyStroke(
+                KeyEvent.VK_W, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        close.addActionListener(e -> logUI.closeTab(logUI.getCurrentLogPanel()));
+        close.setEnabled(false);
+        add(close);
+        closeTab = close;
         add(saveAction);
         addSeparator();
 

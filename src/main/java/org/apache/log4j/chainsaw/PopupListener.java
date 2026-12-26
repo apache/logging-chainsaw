@@ -49,7 +49,7 @@ public class PopupListener extends MouseAdapter {
         checkPopup(e);
     }
 
-    private void checkPopup(MouseEvent e) {
+    protected void checkPopup(MouseEvent e) {
         if (e.isPopupTrigger()) {
             popupMenu.show(e.getComponent(), e.getX(), e.getY());
         }

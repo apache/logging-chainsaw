@@ -143,6 +143,7 @@ public class LogUI extends JFrame {
         setJMenuBar(chainsawToolBarAndMenus.getMenubar());
 
         tabbedPane = new ChainsawTabbedPane();
+        tabbedPane.onClose(this::closeTab);
 
         createDragAndDrop();
 
@@ -247,6 +248,7 @@ public class LogUI extends JFrame {
         }
         addSource(source);
         EventQueue.invokeLater(() -> {
+            if (!sources.contains(source)) return;
             tabbedPane.setSelectedComponent(panelMap.get(source.getName()));
             statusBar.setMessage(action + source.getName());
             source.start();
@@ -290,6 +292,28 @@ public class LogUI extends JFrame {
         if (stream != null) {
             stream.reconnect();
         }
+    }
+
+    public void closeTab(LogPanel panel) {
+        if (panel == null || !panelMap.remove(panel.getIdentifier(), panel)) return;
+        var source = panel.getLogSource();
+        if (source != null) {
+            sources.remove(source);
+            source.shutdown();
+            source.removeChainsawEventBatchListener(panel);
+        }
+        if (panel == diagnostics) {
+            if (chainsawAppender != null) chainsawAppender.setBatchListener(null);
+            diagnostics = null;
+        }
+        // Removing a hovered component does not always dispatch a mouse exit.
+        ToolTipManager.sharedInstance()
+                .mouseExited(new MouseEvent(
+                        panel, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false));
+        logUIPanelBuilder.release(panel);
+        tabbedPane.remove(panel);
+        if (tabbedPane.getTabCount() == 0) addWelcomePanel();
+        chainsawToolBarAndMenus.stateChange();
     }
 
     public void stopReading() {
@@ -435,12 +459,24 @@ public class LogUI extends JFrame {
         Action hideOtherTabsAction = createHideOtherTabsAction();
         Action showHiddenTabsAction = createShowHiddenTabsAction();
 
+        var close = tabPopup.add("Close Tab");
+        close.addActionListener(e -> closeTab(getCurrentLogPanel()));
         tabPopup.add(hideCurrentTabAction);
         tabPopup.add(hideOtherTabsAction);
         tabPopup.addSeparator();
         tabPopup.add(showHiddenTabsAction);
 
-        return new PopupListener(tabPopup);
+        return new PopupListener(tabPopup) {
+            @Override
+            protected void checkPopup(MouseEvent e) {
+                if (!e.isPopupTrigger()) return;
+                int index = tabbedPane.indexAtLocation(e.getX(), e.getY());
+                if (index < 0) return;
+                tabbedPane.setSelectedIndex(index);
+                close.setEnabled(getCurrentLogPanel() != null);
+                super.checkPopup(e);
+            }
+        };
     }
 
     public void createCustomExpressionLogPanel(String ident) {
@@ -645,7 +681,7 @@ public class LogUI extends JFrame {
     }
 
     private Action createHideCurrentTabAction() {
-        return new AbstractAction("Hide") {
+        return new AbstractAction("Hide (keep reading)") {
             public void actionPerformed(ActionEvent e) {
                 Component selectedComp = tabbedPane.getSelectedComponent();
                 if (selectedComp instanceof LogPanel) {

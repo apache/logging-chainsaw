@@ -23,6 +23,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import javax.swing.*;
+import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
 import org.apache.log4j.chainsaw.prefs.LoadSettingsEvent;
 import org.apache.log4j.chainsaw.prefs.SaveSettingsEvent;
 import org.apache.log4j.chainsaw.prefs.SettingsListener;
@@ -53,6 +54,45 @@ public class ChainsawTabbedPane extends JTabbedPane implements SettingsListener 
     public SavableTabSetting tabSetting;
     public static final String WELCOME_TAB = "Start";
 
+    private java.util.function.Consumer<LogPanel> closeHandler;
+
+    public void onClose(java.util.function.Consumer<LogPanel> handler) {
+        closeHandler = handler;
+        addChangeListener(e -> {
+            int index = getSelectedIndex();
+            if (index >= 0 && getSelectedComponent() instanceof LogPanel && getIconAt(index) != null) {
+                setIconAt(index, null);
+            }
+        });
+    }
+
+    @Override
+    public void setIconAt(int index, Icon icon) {
+        super.setIconAt(index, icon);
+        if (getTabComponentAt(index) instanceof JPanel header && header.getComponent(0) instanceof JLabel label) {
+            label.setIcon(icon);
+        }
+    }
+
+    @Override
+    public void insertTab(String title, Icon icon, Component component, String tip, int index) {
+        super.insertTab(title, icon, component, tip, index);
+        if (!(component instanceof LogPanel panel) || closeHandler == null) return;
+        var header = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 3, 0));
+        header.setOpaque(false);
+        var label = new JLabel(title, icon, JLabel.LEADING);
+        header.add(label);
+        var close = new JButton("×");
+        close.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 4));
+        close.setContentAreaFilled(false);
+        close.setToolTipText("Close " + title);
+        close.getAccessibleContext().setAccessibleName(close.getToolTipText());
+        close.addActionListener(e -> closeHandler.accept(panel));
+        header.add(close);
+        setTabComponentAt(index, header);
+        panel.onCloseWindow(() -> closeHandler.accept(panel));
+    }
+
     /**
      * Returns true if this TabbedPane has an instance of the WelcomePanel
      * in it
@@ -77,11 +117,13 @@ public class ChainsawTabbedPane extends JTabbedPane implements SettingsListener 
      * @param component
      */
     public void addANewTab(String name, JComponent component, Icon icon, boolean switchToTab) {
-        super.insertTab(name, icon, component, null, getTabCount());
+        insertTab(name, icon, component, null, getTabCount());
 
         super.fireStateChanged();
         if (!"chainsaw-log".equals(name) && switchToTab) {
-            EventQueue.invokeLater(() -> setSelectedTab(getTabCount() - 1));
+            EventQueue.invokeLater(() -> {
+                if (indexOfComponent(component) >= 0) setSelectedComponent(component);
+            });
         }
     }
 
@@ -96,7 +138,7 @@ public class ChainsawTabbedPane extends JTabbedPane implements SettingsListener 
     }
 
     public void addANewTab(String name, JComponent component, Icon icon, String tooltip) {
-        super.insertTab(name, icon, component, tooltip, getTabCount());
+        insertTab(name, icon, component, tooltip, getTabCount());
         super.fireStateChanged();
     }
 

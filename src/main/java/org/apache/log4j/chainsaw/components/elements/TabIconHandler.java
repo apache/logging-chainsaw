@@ -17,65 +17,28 @@
 package org.apache.log4j.chainsaw.components.elements;
 
 import javax.swing.*;
-import javax.swing.event.ChangeEvent;
-import javax.swing.event.ChangeListener;
 import org.apache.log4j.chainsaw.EventCountListener;
 import org.apache.log4j.chainsaw.components.tabbedpane.ChainsawTabbedPane;
 import org.apache.log4j.chainsaw.icons.ChainsawIcons;
-import org.apache.log4j.chainsaw.icons.LineIconFactory;
 
-public class TabIconHandler implements EventCountListener, ChangeListener {
-    // the tabIconHandler is associated with a new tab, and a new tab always
-    // shows the 'new events' icon
-    private boolean newEvents = true;
-    private boolean seenEvents = false;
-    private final String ident;
-    private ChainsawTabbedPane tabbedPane;
-    ImageIcon NEW_EVENTS = new ImageIcon(ChainsawIcons.ANIM_RADIO_TOWER);
+public class TabIconHandler implements EventCountListener {
+    private final java.awt.Component panel;
+    private final ChainsawTabbedPane tabbedPane;
     ImageIcon HAS_EVENTS = new ImageIcon(ChainsawIcons.INFO);
-    Icon SELECTED = LineIconFactory.createBlankIcon();
 
-    public TabIconHandler(String identifier, ChainsawTabbedPane tabbedPane) {
-        ident = identifier;
+    public TabIconHandler(java.awt.Component panel, ChainsawTabbedPane tabbedPane) {
+        this.panel = panel;
         this.tabbedPane = tabbedPane;
-
-        new Thread(() -> {
-                    while (true) {
-                        // if this tab is active, remove the icon
-                        // don't process undocked tabs
-                        if (tabbedPane.indexOfTab(ident) > -1
-                                && tabbedPane.getSelectedIndex() == tabbedPane.indexOfTab(ident)) {
-                            tabbedPane.setIconAt(tabbedPane.indexOfTab(ident), SELECTED);
-                            newEvents = false;
-                            seenEvents = true;
-                        } else if (tabbedPane.indexOfTab(ident) > -1) {
-                            if (newEvents) {
-                                tabbedPane.setIconAt(tabbedPane.indexOfTab(ident), NEW_EVENTS);
-                                newEvents = false;
-                                seenEvents = false;
-                            } else if (!seenEvents) {
-                                tabbedPane.setIconAt(tabbedPane.indexOfTab(ident), HAS_EVENTS);
-                            }
-                        }
-
-                        try {
-                            Thread.sleep(1000);
-                        } catch (InterruptedException ie) {
-                        }
-                    }
-                })
-                .start();
     }
 
     @Override
     public void eventCountChanged(int currentCount, int totalCount) {
-        newEvents = true;
-    }
-
-    @Override
-    public void stateChanged(ChangeEvent event) {
-        if (tabbedPane.indexOfTab(ident) > -1 && tabbedPane.indexOfTab(ident) == tabbedPane.getSelectedIndex()) {
-            tabbedPane.setIconAt(tabbedPane.indexOfTab(ident), SELECTED);
+        int index = tabbedPane.indexOfComponent(panel);
+        if (totalCount > 0
+                && index >= 0
+                && tabbedPane.getSelectedIndex() != index
+                && tabbedPane.getIconAt(index) == null) {
+            tabbedPane.setIconAt(index, HAS_EVENTS);
         }
     }
 }

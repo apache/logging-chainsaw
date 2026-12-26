@@ -752,6 +752,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
 
         streamStatus.setText(logui.getStreamStatus());
         fileMenu.getReconnectAction().setEnabled(logui.canReconnect());
+        fileMenu.setCloseEnabled(logPanel != null);
         fileMenu.getStopAction().setEnabled(logui.isReading());
         fileMenu.getFileSaveAction().setEnabled(logPanel != null);
         boolean activateLogPanelActions = true;
