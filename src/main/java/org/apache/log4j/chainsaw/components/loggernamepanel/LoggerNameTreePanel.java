@@ -1443,6 +1443,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
                     (JLabel) super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, focus);
 
             var node = (DefaultMutableTreeNode) value;
+            component.setText(LogPanelLoggerTreeModel.displayName(node));
             int style = node.isRoot() || sel ? Font.BOLD : Font.PLAIN;
             if (!hiddenSet.isEmpty() && hiddenSet.contains(getLoggerName(new TreePath(node.getPath())))) {
                 style |= Font.ITALIC;
