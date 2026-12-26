@@ -496,6 +496,13 @@ public final class TextLogSource {
                     }
                 }
             }
+            if (dockerCommand != null) {
+                int exit = child.waitFor();
+                // SSH can disconnect in the middle of a timestamp or message. Replay that line in full.
+                if (exit == 255) lines.discardPartialLine();
+                else lines.finish();
+                return exit;
+            }
             if (!isJournal()) {
                 lines.finish();
             }
