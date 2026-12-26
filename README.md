@@ -17,15 +17,27 @@
 
 # Apache Chainsaw
 
-Apache Chainsaw is a GUI log file viewer
+Apache Chainsaw is a desktop log viewer. Open a local file, follow a remote
+log over SSH or read Docker container output. Filter events and inspect Java
+stack traces without leaving the viewer.
 
-More information can be found on the Chainsaw website: http://logging.apache.org/chainsaw/2.x/
+## Run from source
 
-## Starting
+Use JDK 21 and Maven. Run `mvn -version` in the repository root and check
+that Maven reports Java 21.
 
-Chainsaw requires Java 21 or later. Use JDK 21 to build it.
+On macOS or Linux, run this command from the repository root.
 
-Please start the ChainsawStarter class, which has a main method.
+```sh
+./start.sh
+```
+
+The first run uses Maven to compile Chainsaw and resolve its dependencies.
+Later runs reuse the build unless a source, resource or the POM is newer.
+The **Start** tab opens when Chainsaw is ready.
+
+For Windows instructions, a clean build or the optional launcher scripts,
+see [HOWTOBUILD.txt](HOWTOBUILD.txt).
 
 On macOS, set the environment variable `CHAINSAW_OPENGL=true` before starting
 Chainsaw to request the Java2D OpenGL pipeline. The JVM must support OpenGL.
@@ -38,15 +50,30 @@ On other platforms, select **View → Show Application-wide Preferences…**.
 Select **Visuals**, then **FlatLaf Light**, **FlatLaf Dark** or a system theme.
 Click **OK** and restart Chainsaw. **Cancel** discards the pending theme change.
 
-## Start
+## Open a log
 
 Select **Open file** or drop files onto the Start tab to follow new lines.
 Select **Open snapshot** to read a file once. Use **Open ▾** on the toolbar
 to access files, Docker and SSH from any tab.
 
+To try Chainsaw without a running service, select **Open snapshot** and open
+[`spring-boot.log`](src/test/resources/org/apache/log4j/chainsaw/source/spring-boot.log).
+Select the error event to inspect its stack trace.
+
 **Recently opened** remembers the last five local paths and their Follow
 or Snapshot mode. Reopening uses automatic format detection. **Clear**
 removes the history without deleting files or bookmarks.
+
+## Save and reopen an investigation
+
+Choose **File → Save investigation…** to save local file paths, remote
+bookmark names, filters, highlights and layout settings. Chainsaw stores
+search text in plain text under `~/.chainsaw/investigations`. It excludes
+log events and temporary remote commands.
+
+On **Start**, choose **Open investigation…**. Review the current bookmark
+targets, select the sources you want and click **Open selected sources**.
+The preview does not start a connection.
 
 ## Open bookmarks
 
