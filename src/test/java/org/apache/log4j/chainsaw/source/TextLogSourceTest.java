@@ -59,6 +59,68 @@ public class TextLogSourceTest {
     }
 
     @Test
+    public void containerParsingKeepsServiceBoundariesAndRejectsAmbiguousLines() {
+        var parser = new TextLogParser("");
+        var events = new java.util.ArrayList<ChainsawLoggingEvent>();
+        parser.accept("api  | ERROR app - failed", events);
+        parser.accept("worker |     at other.Main.run(Main.java:5)", events);
+        parser.accept("db | {\"log.level\":\"info\",\"log.logger\":\"db\",\"message\":\"ready\"}", events);
+        var recorded = Instant.parse("2026-01-02T03:04:05Z");
+        byte[] line = "level=error msg=\"not available\" logger=app".getBytes(StandardCharsets.UTF_8);
+        parser.accept(line, 0, line.length, events, recorded);
+        var plain = List.of("not a service | text", "level=info msg=\"missing quote", "cost=7 msg=alone", "a|b");
+        plain.forEach(text -> parser.accept(text, events));
+        parser.finish(events);
+        assertEquals(4 + plain.size(), events.size());
+        assertEquals("failed", events.get(0).getMessageBody());
+        assertEquals("worker", events.get(1).getProperty("SERVICE"));
+        assertEquals("ready", events.get(2).getMessageBody());
+        assertEquals("db", events.get(2).getProperty("SERVICE"));
+        assertTrue(events.get(2).getOriginalMessage().startsWith("db | {"));
+        assertEquals(recorded, events.get(3).m_timestamp);
+        assertEquals("app", events.get(3).m_logger);
+        assertEquals(Level.ERROR, events.get(3).m_level);
+        assertEquals(
+                plain,
+                events.subList(4, events.size()).stream()
+                        .map(ChainsawLoggingEvent::getMessageBody)
+                        .toList());
+    }
+
+    @Test
+    public void readsComposeAndLogfmtFromFilesAndCommands() throws Exception {
+        String first = "\033[32mapi-1  |\033[0m \033[31mERROR\033[0m shop.Cart - denied";
+        String second = "music-2 | time=\"2025-01-02T03:04:05Z\" level=warn msg=\"scan \\\"aborted\\\"\" count=42";
+        var file = folder.newFile("compose.log").toPath();
+        Files.writeString(file, first + "\napi-1  |     at shop.Cart.pay(Cart.java:7)\n" + second + "\nplain\n");
+        for (var input :
+                List.of(new TextLogSource(file, false, status::add), testCommand("SSH demo", file.toString()))) {
+            var events = new LinkedBlockingQueue<ChainsawLoggingEvent>();
+            input.addChainsawEventBatchListener(events::addAll);
+            start(input);
+            try {
+                var error = events.poll(5, SECONDS);
+                assertNotNull(error);
+                assertEquals("api-1", error.getProperty("SERVICE"));
+                assertEquals(Level.ERROR, error.m_level);
+                assertEquals("shop.Cart", error.m_logger);
+                assertEquals("denied\n    at shop.Cart.pay(Cart.java:7)", error.getMessageBody());
+                assertEquals(first + "\napi-1  |     at shop.Cart.pay(Cart.java:7)", error.getOriginalMessage());
+                var warning = events.poll(5, SECONDS);
+                assertEquals("music-2", warning.getProperty("SERVICE"));
+                assertEquals(Level.WARN, warning.m_level);
+                assertEquals(Instant.parse("2025-01-02T03:04:05Z"), warning.m_timestamp);
+                assertEquals("scan \"aborted\"", warning.getMessageBody());
+                assertEquals("42", warning.m_mdc.get("count"));
+                assertEquals(second, warning.getOriginalMessage());
+                assertNull(events.poll(5, SECONDS).getProperty("SERVICE"));
+            } finally {
+                input.shutdown();
+            }
+        }
+    }
+
+    @Test
     public void showsTheUserServiceInsteadOfItsSystemManager() {
         var parser = new TextLogParser("fixture");
         var events = new java.util.ArrayList<ChainsawLoggingEvent>();
