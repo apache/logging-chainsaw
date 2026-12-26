@@ -47,6 +47,15 @@ public final class TextLogSource {
     private final Function<String, ProcessBuilder> journalCommand;
     private volatile JavaLayout layout;
     private volatile String cursor;
+    private Function<String, ProcessBuilder> dockerCommand;
+    private volatile DockerPosition dockerPosition;
+
+    // Docker --since includes the boundary timestamp. Several physical lines can share it.
+    private record DockerPosition(String time, long count) {}
+
+    private static final java.util.regex.Pattern DOCKER_TIME =
+            java.util.regex.Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{9}Z");
+
     private volatile String lastReceipt = "";
     private volatile Thread worker;
     private Process process;
@@ -182,6 +191,13 @@ public final class TextLogSource {
         return new TextLogSource(name, builder.redirectErrorStream(true), status, null, "Docker");
     }
 
+    public static TextLogSource dockerFollow(
+            String name, Function<String, ProcessBuilder> command, Consumer<String> status) {
+        var source = docker(name, command.apply(null), status);
+        source.dockerCommand = command;
+        return source;
+    }
+
     private TextLogSource(
             String name,
             ProcessBuilder command,
@@ -285,7 +301,7 @@ public final class TextLogSource {
             return;
         }
         if (command != null) {
-            dockerOutput = 0;
+            if (dockerPosition == null) dockerOutput = 0;
             streamStatus = isJournal() ? "SSH connecting" : transport + " running";
         }
         worker = new Thread(this::read, "Chainsaw text reader");
@@ -335,6 +351,8 @@ public final class TextLogSource {
                     }
                 } while (follow);
                 lines.finish();
+            } else if (dockerCommand != null) {
+                followDocker();
             } else if (isJournal()) {
                 followJournal();
             } else {
@@ -371,8 +389,12 @@ public final class TextLogSource {
         return journalCommand != null;
     }
 
+    public boolean canReconnect() {
+        return isJournal() || dockerCommand != null;
+    }
+
     public synchronized void reconnect() {
-        if (isJournal()) {
+        if (canReconnect()) {
             shutdown();
             start();
         }
@@ -391,10 +413,28 @@ public final class TextLogSource {
         return original.replace(" -n 100 ", " --no-tail --after-cursor='" + cursor + "' ");
     }
 
-    private synchronized void journalStatus(String state) {
+    private synchronized void readerStatus(String state) {
         if (worker == Thread.currentThread()) {
             streamStatus = state;
             status.accept(getStreamStatus());
+        }
+    }
+
+    private void followDocker() throws InterruptedException, IOException {
+        int attempt = 0;
+        while (worker == Thread.currentThread()) {
+            var before = dockerPosition;
+            var next = before == null ? command : dockerCommand.apply(before.time());
+            readerStatus("Docker running");
+            int exit = readCommand(new Lines(), next.redirectErrorStream(true));
+            if (exit != 0 && exit != 255) {
+                throw new IOException(
+                        "Docker logs exited with status " + exit + ". Check the container and Docker access.");
+            }
+            if (!java.util.Objects.equals(before, dockerPosition)) attempt = 0;
+            int seconds = retrySeconds(++attempt);
+            readerStatus("Docker disconnected · retry " + attempt + " in " + seconds + "s");
+            Thread.sleep(seconds * 1000L);
         }
     }
 
@@ -405,7 +445,7 @@ public final class TextLogSource {
             List<String> args = command.command();
             String original = args.get(args.size() - 1);
             ProcessBuilder next = journalCommand.apply(before == null ? original : resumeCommand(original, before));
-            journalStatus(attempt == 0 ? "SSH connecting" : "SSH connecting · retry " + attempt);
+            readerStatus(attempt == 0 ? "SSH connecting" : "SSH connecting · retry " + attempt);
             int exit;
             try {
                 exit = readCommand(new Lines(), next);
@@ -422,7 +462,7 @@ public final class TextLogSource {
                 attempt = 0;
             }
             int seconds = retrySeconds(++attempt);
-            journalStatus("SSH disconnected · retry " + attempt + " in " + seconds + "s");
+            readerStatus("SSH disconnected · retry " + attempt + " in " + seconds + "s");
             Thread.sleep(seconds * 1000L);
         }
     }
@@ -471,11 +511,31 @@ public final class TextLogSource {
     final class Lines {
         private final ByteArrayOutputStream partial = new ByteArrayOutputStream();
         private final List<ChainsawLoggingEvent> events = new ArrayList<>();
-        private int observed;
+        private int observed = dockerOutput;
         private JavaLayout activeLayout = layout;
         private TextLogParser parser = new TextLogParser("", activeLayout);
         private boolean receivedLine;
         private String batchCursor;
+        private final DockerPosition boundary = dockerPosition;
+        private DockerPosition seen = boundary;
+        private DockerPosition delivered = seen;
+        private long replay = boundary == null ? 0 : boundary.count();
+
+        private boolean skipReplay(String time) {
+            // Compare only with the previous connection. Stdout and stderr may interleave.
+            if (boundary != null) {
+                int order = time.compareTo(boundary.time());
+                if (order < 0) return true;
+                if (order == 0 && replay > 0) {
+                    replay--;
+                    return true;
+                }
+            }
+            if (seen == null || time.compareTo(seen.time()) > 0) seen = new DockerPosition(time, 1);
+            else if (time.equals(seen.time())) seen = new DockerPosition(time, seen.count() + 1);
+            return false;
+        }
+
         private final Thread owner = Thread.currentThread();
 
         void accept(byte[] bytes, int count) throws IOException, InterruptedException {
@@ -501,7 +561,7 @@ public final class TextLogSource {
         }
 
         private void checkLength(int length) {
-            if (partial.size() + length > 1024 * 1024) {
+            if (partial.size() + length > 1024 * 1024 + (dockerCommand == null ? 0 : 31)) {
                 throw new IllegalArgumentException("A log line exceeds 1 MiB.");
             }
         }
@@ -520,6 +580,7 @@ public final class TextLogSource {
 
         private void finishEvent() throws InterruptedException {
             parser.finish(events);
+            delivered = seen;
             flush();
         }
 
@@ -531,7 +592,19 @@ public final class TextLogSource {
 
         private void addLine(byte[] bytes, int start, int end) throws InterruptedException {
             if (end > start && bytes[end - 1] == '\r') end--;
+            var previous = seen;
+            if (dockerCommand != null) {
+                if (end - start < 31 || bytes[start + 30] != ' ') {
+                    throw new IllegalArgumentException("Expected timestamped Docker output.");
+                }
+                String time = new String(bytes, start, 30, java.nio.charset.StandardCharsets.US_ASCII);
+                if (!DOCKER_TIME.matcher(time).matches())
+                    throw new IllegalArgumentException("Invalid Docker timestamp.");
+                if (skipReplay(time)) return;
+                start += 31;
+            }
             receivedLine = true;
+            int before = events.size();
             JavaLayout selected = layout;
             if (selected != activeLayout) {
                 parser.finish(events);
@@ -539,6 +612,10 @@ public final class TextLogSource {
                 parser = new TextLogParser("", selected);
             }
             parser.accept(bytes, start, end, events);
+            // The new header can finish the previous event while its own body is still pending.
+            if (dockerCommand != null && events.size() > before) {
+                delivered = parser.hasPending() ? previous : seen;
+            }
             if (isJournal()) {
                 if (parser.journalCursor == null
                         || !CURSOR.matcher(parser.journalCursor).matches()) {
@@ -570,6 +647,7 @@ public final class TextLogSource {
                 SwingUtilities.invokeAndWait(() -> {
                     if (worker == owner) {
                         for (ChainsawEventBatchListener listener : listeners) listener.receiveChainsawEventBatch(batch);
+                        if (dockerCommand != null && worker == owner) dockerPosition = delivered;
                         if (isDocker() && worker == owner && observed != dockerOutput) {
                             dockerOutput = observed;
                             status.accept(getStreamStatus());
