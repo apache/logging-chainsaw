@@ -30,7 +30,6 @@ import org.apache.log4j.chainsaw.logui.LogUI;
  * @author Paul Smith &lt;psmith@apache.org&gt;
  */
 public class ChainsawStatusBar extends JPanel {
-    private static final int DELAY_PERIOD = 5000;
     private static final String DEFAULT_MSG = "Welcome to Chainsaw!";
     private final JLabel statusMsg = new JLabel(DEFAULT_MSG);
     private final JLabel searchMatchLabel = new JLabel("", SwingConstants.CENTER);
@@ -38,11 +37,7 @@ public class ChainsawStatusBar extends JPanel {
     private final JLabel lineSelectionLabel = new JLabel("", SwingConstants.CENTER);
     private final JLabel eventCountLabel = new JLabel("", SwingConstants.CENTER);
     private final JLabel receivedEventLabel = new JLabel("", SwingConstants.CENTER);
-    private final JLabel receivedConnectionlabel = new JLabel("", SwingConstants.CENTER);
-    private volatile long lastReceivedConnection = System.currentTimeMillis();
-    private final Thread connectionThread;
     private final Icon pausedIcon = new ImageIcon(ChainsawIcons.PAUSE);
-    private final Icon netConnectIcon = new ImageIcon(ChainsawIcons.ANIM_NET_CONNECT);
     private final NumberFormat nf = NumberFormat.getNumberInstance();
     private final Border statusBarComponentBorder =
             BorderFactory.createLineBorder(statusMsg.getBackground().darker());
@@ -100,25 +95,15 @@ public class ChainsawStatusBar extends JPanel {
                         + 5,
                 (int) searchMatchLabel.getPreferredSize().getHeight()));
 
-        receivedConnectionlabel.setBorder(statusBarComponentBorder);
-        receivedConnectionlabel.setToolTipText("Indicates whether Chainsaw has received a remote connection");
-        receivedConnectionlabel.setMinimumSize(new Dimension(netConnectIcon.getIconWidth() + 4, (int)
-                receivedConnectionlabel.getPreferredSize().getHeight()));
-
         lineSelectionLabel.setBorder(statusBarComponentBorder);
         lineSelectionLabel.setMinimumSize(new Dimension(
                 lineSelectionLabel.getFontMetrics(lineSelectionLabel.getFont()).stringWidth("999999999"),
                 (int) lineSelectionLabel.getPreferredSize().getHeight()));
         lineSelectionLabel.setToolTipText("The current line # selected");
 
-        JComponent[] toFix = new JComponent[] {
-            searchMatchLabel,
-            eventCountLabel,
-            receivedConnectionlabel,
-            lineSelectionLabel,
-            receivedEventLabel,
-            pausedLabel
-        };
+        JComponent[] toFix =
+                new JComponent[] {searchMatchLabel, eventCountLabel, lineSelectionLabel, receivedEventLabel, pausedLabel
+                };
 
         for (JComponent aToFix : toFix) {
             aToFix.setPreferredSize(aToFix.getMinimumSize());
@@ -144,70 +129,32 @@ public class ChainsawStatusBar extends JPanel {
         c.weightx = 0.0;
         c.weighty = 0.0;
         c.gridx = 1;
-        add(receivedConnectionlabel, c);
-
-        c.weightx = 0.0;
-        c.weighty = 0.0;
-        c.gridx = 2;
         add(lineSelectionLabel, c);
 
         c.weightx = 0.0;
         c.weighty = 0.0;
-        c.gridx = 3;
+        c.gridx = 2;
         add(searchMatchLabel, c);
 
         c.weightx = 0.0;
         c.weighty = 0.0;
-        c.gridx = 4;
+        c.gridx = 3;
         add(eventCountLabel, c);
 
         c.weightx = 0.0;
         c.weighty = 0.0;
-        c.gridx = 5;
+        c.gridx = 4;
         add(receivedEventLabel, c);
 
         c.weightx = 0.0;
         c.weighty = 0.0;
-        c.gridx = 6;
+        c.gridx = 5;
 
         add(pausedLabel, c);
-
-        connectionThread = new Thread(() -> {
-            while (true) {
-                try {
-                    Thread.sleep(DELAY_PERIOD);
-                } catch (InterruptedException e) {
-                }
-
-                Icon icon = null;
-
-                if ((System.currentTimeMillis() - lastReceivedConnection) < DELAY_PERIOD) {
-                    icon = netConnectIcon;
-                }
-
-                final Icon theIcon = icon;
-                SwingUtilities.invokeLater(() -> receivedConnectionlabel.setIcon(theIcon));
-            }
-        });
-        connectionThread.start();
     }
 
     void setDataRate(final double dataRate) {
         SwingUtilities.invokeLater(() -> receivedEventLabel.setText(nf.format(dataRate) + "/s"));
-    }
-
-    /**
-     * Indicates a new connection has been established between
-     * Chainsaw and some remote host
-     *
-     * @param source
-     */
-    void remoteConnectionReceived(String source) {
-        lastReceivedConnection = System.currentTimeMillis();
-        setMessage("Connection received from " + source);
-        connectionThread.interrupt();
-
-        //    TODO and maybe play a sound?
     }
 
     /**
