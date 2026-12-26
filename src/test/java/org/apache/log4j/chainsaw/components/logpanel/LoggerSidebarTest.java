@@ -77,6 +77,57 @@ public class LoggerSidebarTest {
     }
 
     @Test
+    public void abbreviatedLoggersShowClassFirstAndKeepTheirIdentity() throws Exception {
+        String logger = "d.g.t.w.modules.PageRedirectorAction";
+        SwingUtilities.invokeAndWait(() -> panel.receiveChainsawEventBatch(
+                List.of(event(logger, null), event("o.s.web.PageRedirectorAction", null))));
+        SwingUtilities.invokeAndWait(() -> {
+            var tree = find(sidebar, JTree.class, "Loggers");
+            var search = find(sidebar, JTextField.class, "Find logger");
+            search.setText(logger);
+            search.postActionEvent();
+            var path = tree.getSelectionPath();
+            assertEquals(2, path.getPathCount());
+            var label = (JLabel) tree.getCellRenderer()
+                    .getTreeCellRendererComponent(
+                            tree, path.getLastPathComponent(), true, false, true, tree.getRowForPath(path), false);
+            assertTrue(label.getText(), label.getText().startsWith("PageRedirectorAction"));
+            assertTrue(label.getText().contains("d.g.t.w.modules"));
+            assertEquals(
+                    logger, find(sidebar, JTextField.class, "Selected logger").getText());
+            find(sidebar, JToggleButton.class, "Focus").doClick();
+            assertEquals(1, panel.getFilteredEvents().size());
+        });
+    }
+
+    @Test
+    public void dockerDatesFitInTheTimeColumn() throws Exception {
+        var docker = TextLogSource.docker("worker", new ProcessBuilder("unused"), ignored -> {});
+        SwingUtilities.invokeAndWait(() -> ui.addSource(docker));
+        SwingUtilities.invokeAndWait(() -> {
+            ui.getTabbedPane().setSelectedIndex(ui.getTabbedPane().indexOfTab(docker.getName()));
+            panel = ui.getCurrentLogPanel();
+            var row = event("app", null);
+            panel.receiveChainsawEventBatch(List.of(row));
+            var table = find(panel, JTable.class, null);
+            var label = (JLabel) table.prepareRenderer(table.getCellRenderer(0, 0), 0, 0);
+            String date = row.m_timestamp
+                    .atZone(java.time.ZoneId.systemDefault())
+                    .toLocalDate()
+                    .toString();
+            assertTrue(label.getText(), label.getText().startsWith(date + " "));
+            assertTrue(label.getPreferredSize().width
+                    <= table.getColumnModel().getColumn(0).getWidth());
+            settings.getTabSettings(docker.getName()).setProperty("dateFormatPattern", "HH:mm:ss");
+            assertEquals(
+                    8,
+                    ((JLabel) table.prepareRenderer(table.getCellRenderer(0, 0), 0, 0))
+                            .getText()
+                            .length());
+        });
+    }
+
+    @Test
     public void emptyColumnsWaitForMetadataAndManualChoicesWin() throws Exception {
         var docker = TextLogSource.docker("worker", new ProcessBuilder("unused"), ignored -> {});
         SwingUtilities.invokeAndWait(() -> ui.addSource(docker));

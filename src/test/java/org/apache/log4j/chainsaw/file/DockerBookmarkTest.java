@@ -140,6 +140,39 @@ public class DockerBookmarkTest {
     }
 
     @Test
+    public void dockerTimeBelongsToTheFirstLineUnlessTheApplicationSuppliesADate() throws Exception {
+        var target = new DockerBookmark.Container("abc123\tapi-1\tapp:v1\trunning\t\t");
+        var bookmark = new DockerBookmark("Orders", "local-dev", target, false, 125, true, "", "");
+        var rows = new LinkedBlockingQueue<ChainsawLoggingEvent>();
+        var source = bookmark.source(cli(), target, ignored -> {});
+        source.addChainsawEventBatchListener(rows::addAll);
+        Files.writeString(
+                home.getRoot().toPath().resolve("output"),
+                """
+                2025-01-01T23:59:58.000000000Z startup
+                2025-01-01T23:59:59.123456789Z ERROR orders - failed
+                2025-01-02T00:00:00.000000000Z     at app.Main.run(Main.java:8)
+                2025-01-02T00:00:01.000000000Z 01:00:01 [main] INFO orders - ready
+                2025-01-02T00:00:02.000000000Z 2025-01-01T20:01:02Z [main] INFO orders - recorded
+                """);
+        source.start();
+        try {
+            await(() -> rows.size() >= 4);
+            for (String expected : List.of(
+                    "2025-01-01T23:59:58Z",
+                    "2025-01-01T23:59:59.123456789Z",
+                    "2025-01-02T00:00:01Z",
+                    "2025-01-01T20:01:02Z")) {
+                var event = rows.remove();
+                assertEquals(java.time.Instant.parse(expected), event.m_timestamp);
+                assertEquals(ChainsawLoggingEvent.TimeOrigin.RECORDED, event.timeOrigin);
+            }
+        } finally {
+            source.shutdown();
+        }
+    }
+
+    @Test
     public void resumesDockerFollowAtPhysicalLineBoundaryWithoutDroppingIdenticalNewEvents() throws Exception {
         Path dir = home.getRoot().toPath();
         String time = "2026-12-26T14:10:01.123456789Z";
