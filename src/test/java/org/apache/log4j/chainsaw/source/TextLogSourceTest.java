@@ -663,6 +663,25 @@ public class TextLogSourceTest {
     }
 
     @Test
+    public void dockerResumesAfterLastCompleteLineOnDisconnect() throws Exception {
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String classes = Path.of(Fixture.class
+                        .getProtectionDomain()
+                        .getCodeSource()
+                        .getLocation()
+                        .toURI())
+                .toString();
+        start(TextLogSource.dockerFollow(
+                "fixture",
+                since -> new ProcessBuilder(
+                        java, "-cp", classes, Fixture.class.getName(), "docker", String.valueOf(since)),
+                status::add));
+        assertEquals("first", rows.poll(5, SECONDS));
+        assertEquals("second", rows.poll(8, SECONDS));
+        assertNull(rows.poll(1, SECONDS));
+    }
+
+    @Test
     public void journalResumesAfterDeliveredCursorAndDropsTornLine() throws Exception {
         BlockingQueue<String> labels = new LinkedBlockingQueue<>();
         TextLogSource journal = journalFixture();
@@ -741,6 +760,18 @@ public class TextLogSourceTest {
 
     public static class Fixture {
         public static void main(String[] args) throws Exception {
+            if ("docker".equals(args[0])) {
+                String first = "2026-12-26T14:10:01.123456789Z";
+                String second = "2026-12-26T14:10:02.123456789Z";
+                if ("null".equals(args[1])) {
+                    System.out.println(first + " first");
+                    System.out.print(second + " sec");
+                    System.exit(255);
+                }
+                if (first.equals(args[1])) System.out.println(first + " first");
+                System.out.println(second + " second");
+                Thread.sleep(30000);
+            }
             if ("denied".equals(args[0])) {
                 System.exit(1);
             }
