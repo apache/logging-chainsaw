@@ -53,7 +53,7 @@ public class TabSettingsTest {
                         ui.activateViewer();
                         assertTrue(ui.getSources().isEmpty());
                         assertEquals(1, ui.getTabbedPane().getTabCount());
-                        assertEquals("Start", ui.getTabbedPane().getTitleAt(0));
+                        assertEquals("New Tab", ui.getTabbedPane().getTitleAt(0));
                         ui.showChainsawLogs();
                         assertNotNull(ui.getCurrentLogPanel());
                         settings.saveAllSettings();

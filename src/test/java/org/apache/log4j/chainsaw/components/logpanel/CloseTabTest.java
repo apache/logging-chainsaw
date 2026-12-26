@@ -105,7 +105,7 @@ public class CloseTabTest {
             closeAction().doClick(0);
             assertTrue(ui.getSources().isEmpty());
             assertEquals(1, ui.getTabbedPane().getTabCount());
-            assertEquals("Start", ui.getTabbedPane().getTitleAt(0));
+            assertEquals("New Tab", ui.getTabbedPane().getTitleAt(0));
             assertFalse(closeAction().isEnabled());
             assertEquals(listeners, global.listenerCount());
         });

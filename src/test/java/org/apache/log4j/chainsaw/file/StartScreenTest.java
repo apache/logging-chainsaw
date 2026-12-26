@@ -66,6 +66,149 @@ public class StartScreenTest {
         System.setProperty("user.home", previous);
     }
 
+    private JMenuItem shortcut(int key) {
+        var stroke = KeyStroke.getKeyStroke(key, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx());
+        var menu = ui.getJMenuBar();
+        for (int i = 0; i < menu.getMenuCount(); i++) {
+            for (var item : menu.getMenu(i).getMenuComponents()) {
+                if (item instanceof JMenuItem action && stroke.equals(action.getAccelerator())) return action;
+            }
+        }
+        throw new AssertionError(stroke);
+    }
+
+    @Test
+    public void multipleFilesStayTogetherAndQueuedReadersDoNotStealFocus() throws Exception {
+        var first = home.newFile("first.log");
+        var second = home.newFile("second.log");
+        SwingUtilities.invokeAndWait(() -> {
+            var tabs = ui.getTabbedPane();
+            ui.newTab();
+            tabs.setSelectedIndex(0);
+            ui.openLogFile(first, false);
+            ui.openLogFile(second, false);
+            assertEquals("first.log", tabs.getTitleAt(0));
+            assertEquals("second.log", tabs.getTitleAt(1));
+            assertEquals("New Tab", tabs.getTitleAt(2));
+            tabs.setSelectedIndex(2);
+        });
+        SwingUtilities.invokeAndWait(() -> assertEquals(2, ui.getTabbedPane().getSelectedIndex()));
+    }
+
+    @Test
+    public void pickerReusesMatchingInputsWithoutMixingModes() throws Exception {
+        var file = home.newFile("example.log");
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                var snapshot = ui.openLogFile(file, false, null);
+                ui.newTab();
+                assertSame(snapshot, ui.openLogFile(file, false, null));
+                ui.newTab();
+                assertNotSame(snapshot, ui.openLogFile(file, true, null));
+                ui.newTab();
+                var docker =
+                        ui.openRemoteLog(TextLogSource.docker("worker", new ProcessBuilder("unused"), ignored -> {}));
+                ui.newTab();
+                assertSame(
+                        docker,
+                        ui.openRemoteLog(TextLogSource.docker("worker", new ProcessBuilder("unused"), ignored -> {})));
+                assertEquals(3, ui.getTabbedPane().getTabCount());
+                assertEquals(3, ui.getSources().size());
+            } finally {
+                for (var panel : ui.sourcePanels()) ui.closeTab(panel);
+            }
+        });
+    }
+
+    @Test
+    public void pickerCloseControlsReflectTheNumberOfTabs() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var tabs = ui.getTabbedPane();
+            var header = (Container) tabs.getTabComponentAt(0);
+            var close = (JButton) find(header, "Close New Tab");
+            assertFalse(close.isVisible());
+            ui.newTab();
+            assertTrue(close.isVisible());
+            var selected = tabs.getSelectedComponent();
+            close.doClick(0);
+            assertSame(selected, tabs.getSelectedComponent());
+            assertFalse(shortcut(java.awt.event.KeyEvent.VK_W).isEnabled());
+            assertEquals(1, tabs.getTabCount());
+        });
+    }
+
+    @Test
+    public void plusAndBackgroundCloseKeepTheOtherPicker() throws Exception {
+        var file = home.newFile("first.log");
+        SwingUtilities.invokeAndWait(() -> {
+            var tabs = ui.getTabbedPane();
+            var plus = (JButton) java.util.Arrays.stream(((Container) tabs.getTabComponentAt(0)).getComponents())
+                    .filter(c -> c instanceof JButton button
+                            && "New Tab".equals(button.getAccessibleContext().getAccessibleName()))
+                    .findFirst()
+                    .orElseThrow();
+            assertNotNull(plus);
+            plus.doClick(0);
+            var second = tabs.getSelectedComponent();
+            assertEquals(2, tabs.getTabCount());
+            tabs.setSelectedIndex(0);
+            ui.openLogFile(file, false);
+            assertEquals("first.log", tabs.getTitleAt(0));
+            assertSame(second, tabs.getComponentAt(1));
+            tabs.setSelectedComponent(second);
+            var header = (Container) tabs.getTabComponentAt(0);
+            ((JButton) find(header, "Close first.log")).doClick(0);
+            assertSame(second, tabs.getSelectedComponent());
+            assertTrue(ui.getSources().isEmpty());
+            assertNotNull(find((Container) second, "Recently opened"));
+        });
+    }
+
+    @Test
+    public void duplicateSshFromPickerReusesItsReader() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var tabs = ui.getTabbedPane();
+            ui.streamSsh("demo", "journalctl -u app", null, "Orders");
+            var first = ui.getCurrentLogPanel();
+            try {
+                shortcut(java.awt.event.KeyEvent.VK_T).doClick(0);
+                ui.streamSsh("demo", "journalctl -u app", null, "Orders");
+                assertEquals(1, tabs.getTabCount());
+                assertSame(first, ui.getCurrentLogPanel());
+                assertEquals(1, ui.getSources().size());
+            } finally {
+                ui.closeTab(first);
+                for (var panel : ui.sourcePanels()) ui.closeTab(panel);
+            }
+        });
+    }
+
+    @Test
+    public void opensAndClosesNewTabsLikeASourcePicker() throws Exception {
+        var file = home.newFile("orders.log");
+        SwingUtilities.invokeAndWait(() -> {
+            var tabs = ui.getTabbedPane();
+            assertEquals("New Tab", tabs.getTitleAt(0));
+            ui.openLogFile(file, false);
+            assertEquals(1, tabs.getTabCount());
+            assertEquals("orders.log", tabs.getTitleAt(0));
+            var source = tabs.getSelectedComponent();
+            var newTab = shortcut(java.awt.event.KeyEvent.VK_T);
+            assertEquals("New Tab", newTab.getText());
+            newTab.doClick(0);
+            assertEquals(2, tabs.getTabCount());
+            assertNotNull(find((Container) tabs.getSelectedComponent(), "SSH"));
+            var close = shortcut(java.awt.event.KeyEvent.VK_W);
+            close.doClick(0);
+            assertSame(source, tabs.getSelectedComponent());
+            close.doClick(0);
+            assertTrue(ui.getSources().isEmpty());
+            assertEquals(1, tabs.getTabCount());
+            assertEquals("New Tab", tabs.getTitleAt(0));
+            assertNotNull(find((Container) tabs.getSelectedComponent(), "Open file"));
+        });
+    }
+
     @Test
     public void opensInternalLogsOnlyFromViewAndReusesTheTab() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
@@ -121,7 +264,7 @@ public class StartScreenTest {
     public void showsSourcesAndBookmarksWithoutOpeningThem() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var tabs = ui.getTabbedPane();
-            assertEquals("Start", tabs.getTitleAt(0));
+            assertEquals("New Tab", tabs.getTitleAt(0));
             var start = (Container) tabs.getComponentAt(0);
             for (String name :
                     new String[] {"Open file", "Docker", "SSH", "Open snapshot", "Saved checkout", "Open investigation…"
