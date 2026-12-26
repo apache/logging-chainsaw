@@ -82,6 +82,10 @@ public final class Settings {
         changes.addPropertyChangeListener(listener);
     }
 
+    public void removeEventListener(PropertyChangeListener listener) {
+        changes.removePropertyChangeListener(listener);
+    }
+
     public int listenerCount() {
         return changes.getPropertyChangeListeners().length;
     }

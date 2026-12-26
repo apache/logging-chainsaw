@@ -71,6 +71,14 @@ public final class SettingsManager {
         global = SettingsFile.load(new File(settingsDir, GLOBAL_SETTINGS_FILE_NAME), "default.properties");
     }
 
+    private SettingsManager(SettingsFile global) {
+        this.global = global;
+    }
+
+    public SettingsManager forWindow() {
+        return new SettingsManager(global);
+    }
+
     public Settings getGlobalConfiguration() {
         return global.config();
     }

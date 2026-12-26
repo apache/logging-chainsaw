@@ -47,6 +47,13 @@ public class ApplicationPreferenceModel {
     public static final String DEFAULT_COLUMN_NAMES = "defaultColumnNames";
     public static final String BYPASS_SEARCH_COLORS = "bypassSearchColors";
     private final Settings globalConfiguration;
+    private final java.util.List<PropertyChangeListener> listeners = new java.util.ArrayList<>();
+
+    public void release() {
+        listeners.forEach(globalConfiguration::removeEventListener);
+        listeners.clear();
+    }
+
     private final int toolTipDisplayMillisDefault = 4000;
     private final int cyclicBufferSizeDefault = 50000;
     private final int responsivenessDefault = 3;
@@ -69,6 +76,7 @@ public class ApplicationPreferenceModel {
     }
 
     public void addEventListener(PropertyChangeListener listener) {
+        listeners.add(listener);
         globalConfiguration.addEventListener(listener);
     }
 
