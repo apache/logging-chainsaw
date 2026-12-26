@@ -46,9 +46,12 @@ final class InvestigationPanel extends JPanel {
             return;
         }
         var name = new JTextField(32);
+        var label = new JLabel("Investigation name");
+        label.setLabelFor(name);
+        name.getAccessibleContext().setAccessibleDescription("Search text is stored in plain text.");
         int omitted = ui.getSources().size() - views.size();
         var fields = new Object[] {
-            "Investigation name",
+            label,
             name,
             "Save " + views.size() + " source(s), filters, highlights and layout on this computer.",
             "Search text is stored in plain text. Log events and commands are excluded.",
@@ -93,7 +96,9 @@ final class InvestigationPanel extends JPanel {
             selector.getAccessibleContext().setAccessibleName("Investigation");
             var header = new JPanel(new BorderLayout(12, 0));
             header.setBorder(BorderFactory.createEmptyBorder(16, 18, 0, 18));
-            header.add(new JLabel("Investigation"), BorderLayout.WEST);
+            var label = new JLabel("Investigation");
+            label.setLabelFor(selector);
+            header.add(label, BorderLayout.WEST);
             header.add(selector, BorderLayout.CENTER);
             dialog.add(header, BorderLayout.NORTH);
             var preview = new JPanel(new BorderLayout());
@@ -156,6 +161,7 @@ final class InvestigationPanel extends JPanel {
         super(new BorderLayout(0, 12));
         setBorder(BorderFactory.createEmptyBorder(18, 18, 14, 18));
         add(new JLabel("Offline preview  ·  Select sources to open. Remote sources will connect."), BorderLayout.NORTH);
+        open.getAccessibleContext().setAccessibleDescription("Selected remote sources will connect.");
         var rows = new JPanel(new GridLayout(0, 1, 0, 4));
         var library = new BookmarkLibrary(SettingsManager.getSettingsDirectory().toPath()).entries();
         List<Runnable> actions = new ArrayList<>();
@@ -177,6 +183,12 @@ final class InvestigationPanel extends JPanel {
             row.add(choice, BorderLayout.NORTH);
             var summary = new JLabel("Refine  " + value(view.refine()) + "     Find  " + value(view.find())
                     + "     Details  " + (view.details() ? view.position() : "Hidden"));
+            String action = !available
+                    ? "Unavailable."
+                    : file == null
+                            ? "This remote source will connect."
+                            : view.follow() ? "Follow new lines." : "Open a snapshot.";
+            choice.getAccessibleContext().setAccessibleDescription(action + " " + summary.getText());
             summary.setBorder(BorderFactory.createEmptyBorder(0, 26, 8, 6));
             row.add(summary, BorderLayout.CENTER);
             rows.add(row);
