@@ -30,11 +30,8 @@ public class DesktopDefaultsTest {
     public TemporaryFolder home = new TemporaryFolder();
 
     @Test
-    public void startupDoesNotPrintBeanInspectionDebugTraces() {
-        var logger = org.apache.logging.log4j.LogManager.getLogger(
-                "org.apache.commons.beanutils.FluentPropertyBeanIntrospector");
-        assertFalse(logger.isDebugEnabled());
-        assertTrue(logger.isWarnEnabled());
+    public void startupClasspathExcludesBeanUtils() {
+        assertNull(SettingsManager.class.getClassLoader().getResource("org/apache/commons/beanutils/DynaBean.class"));
     }
 
     @Test

@@ -179,12 +179,6 @@
       <artifactId>commons-configuration2</artifactId>
       <version>2.9.0</version>
     </dependency>
-    <!-- TODO: Upgrade to next version when it comes out: CVE-2020-15250 -->
-    <dependency>
-      <groupId>commons-beanutils</groupId>
-      <artifactId>commons-beanutils</artifactId>
-      <version>1.9.4</version>
-    </dependency>
     <dependency>
       <groupId>com.github.spotbugs</groupId>
       <artifactId>spotbugs-annotations</artifactId>
