@@ -95,6 +95,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         ignoreExpressionDialog.dispose();
         alwaysDisplayExpressionDialog.dispose();
     }
+
     private static final int SERVICE_LIMIT = 128;
     private static final String ALL_SERVICES = "All services";
     private final Set<String> serviceNames = new LinkedHashSet<>();

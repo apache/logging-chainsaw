@@ -158,6 +158,16 @@ public final class SettingsManager {
         }
     }
 
+    public void releaseTab(String identifier) {
+        var settings = tabSettings.remove(identifier);
+        if (settings == null) return;
+        try {
+            settings.file.save();
+        } catch (ConfigurationException ex) {
+            logger.error("Unable to save tab settings for {}", identifier, ex);
+        }
+    }
+
     public void saveAllSettings() {
         logger.info("Saving all settings");
         try {

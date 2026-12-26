@@ -119,6 +119,21 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
     private ColorPanel colorPanel;
     private final JFrame colorFrame = new JFrame();
     private final JFrame undockedFrame;
+    private JDialog layoutEditorDialog;
+    private Runnable closeWindow = this::dock;
+
+    public void onCloseWindow(Runnable close) {
+        closeWindow = close;
+        undockedFrame
+                .getRootPane()
+                .registerKeyboardAction(
+                        e -> close.run(),
+                        KeyStroke.getKeyStroke(
+                                java.awt.event.KeyEvent.VK_W,
+                                Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()),
+                        JComponent.WHEN_IN_FOCUSED_WINDOW);
+    }
+
     private final DockablePanel externalPanel;
     private final Action dockingAction;
     private final JToolBar undockedToolbar;
@@ -199,7 +214,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         this.applicationPreferenceModel = applicationPreferenceModel;
         logPanelPreferenceModel = new LogPanelPreferenceModel(settingsManager.getTabSettings(identifier));
         this.statusBar = statusBar;
-        this.currentColorizer = globalRuleColorizer;
+        this.currentColorizer = new RuleColorizer();
         this.globalColorizer = globalRuleColorizer;
         this.allColorizers = allColorizers;
         logger.debug("creating logpanel for {}", identifier);
@@ -256,7 +271,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         undockedFrame.addWindowListener(new WindowAdapter() {
             public void windowClosing(WindowEvent e) {
-                dock();
+                closeWindow.run();
             }
         });
 
@@ -1073,7 +1088,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          * Detail panel layout editor
          */
         final LayoutEditorPane layoutEditorPane = new LayoutEditorPane();
-        final JDialog layoutEditorDialog = new JDialog((JFrame) null, "Pattern Editor");
+        layoutEditorDialog = new JDialog((JFrame) null, "Pattern Editor");
         layoutEditorDialog.getContentPane().add(layoutEditorPane);
         layoutEditorDialog.setSize(640, 480);
 
@@ -1634,6 +1649,23 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         loadColumnSettings();
     }
 
+    private boolean closed;
+
+    public void release() {
+        closed = true;
+        saveSettings();
+        search.cancel();
+        batchListener = null;
+        tableModel.clearModel();
+        searchModel.clearModel();
+        colorPanel.release();
+        logTreePanel.release();
+        layoutEditorDialog.dispose();
+        undockedFrame.dispose();
+        colorFrame.dispose();
+        logPanelPreferencesFrame.dispose();
+    }
+
     public void saveSettings() {
         logPanelPreferenceModel.saveDetailPlacement(lowerPanel.placement(), lowerPanel.rightWidth());
         logPanelPreferenceModel.savePaneSizes(lowerPanel.manualSize(), nameTreeAndMainPanelSplit.manualSize());
@@ -1964,8 +1996,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 clearTableExpressionRule = null;
             }
         }
-
-        setRuleColorizer(new RuleColorizer());
 
         //        if (xmlFile.exists()) {
         //            XStream stream = buildXStreamForLogPanelPreference();
@@ -2935,7 +2965,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             /*
              * if this panel is paused, we totally ignore events
              */
-            if (isPaused()) {
+            if (closed || isPaused()) {
                 return;
             }
             final int selectedRow = table.getSelectedRow();

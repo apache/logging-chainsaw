@@ -76,6 +76,20 @@ public class ColorPanel extends JPanel {
     private final Vector<Color> alternatingColorDataVectorEntry;
     private JCheckBox bypassSearchColorsCheckBox;
     private JCheckBox globalRulesCheckbox;
+    private RuleColorizer observed;
+    private final java.beans.PropertyChangeListener refresh = e -> updateColors();
+
+    private void observeRules() {
+        release();
+        observed = parentLogPanel.getCurrentRuleColorizer();
+        observed.addPropertyChangeListener("colorrule", refresh);
+    }
+
+    public void release() {
+        if (observed != null) observed.removePropertyChangeListener("colorrule", refresh);
+        observed = null;
+    }
+
     private final LogPanel parentLogPanel;
     private JLabel rulesLabel;
     private SettingsManager settingsManager;
@@ -96,7 +110,7 @@ public class ColorPanel extends JPanel {
         this.globalColorizer = globalColorizer;
         this.parentLogPanel = parent;
 
-        parentLogPanel.getCurrentRuleColorizer().addPropertyChangeListener("colorrule", evt -> updateColors());
+        observeRules();
 
         rulesTableModel = new RulesTableModel();
         rulesTable = new JTable(rulesTableModel);
@@ -231,9 +245,7 @@ public class ColorPanel extends JPanel {
                     newColorizer.setRules(sourceColorizer.getRules());
                     parent.setRuleColorizer(newColorizer);
                     updateColors();
-                    parentLogPanel
-                            .getCurrentRuleColorizer()
-                            .addPropertyChangeListener("colorrule", evt -> updateColors());
+                    observeRules();
                 }
             }
         };
@@ -542,7 +554,7 @@ public class ColorPanel extends JPanel {
                     parentLogPanel.setRuleColorizer(new RuleColorizer());
                 }
                 componentChanged();
-                parentLogPanel.getCurrentRuleColorizer().addPropertyChangeListener("colorrule", evt -> updateColors());
+                observeRules();
             }
         });
 

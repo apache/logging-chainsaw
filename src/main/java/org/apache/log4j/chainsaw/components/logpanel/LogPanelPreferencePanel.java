@@ -105,9 +105,6 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
             final JList columnList = new JList();
             columnList.setVisibleRowCount(17);
 
-            AbstractConfiguration readOnlyCombinedConfig = settingsManager.getCombinedTabSettings(tabIdentifier);
-
-            //            String[] columnsOrder = readOnlyCombinedConfig.getStringArray( "table.columns.order" );
             //
             //            for (Object o : preferenceModel.getColumns()) {
             //                TableColumn col = (TableColumn) o;
@@ -193,8 +190,6 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
 
         private void initComponents() {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-
-            AbstractConfiguration config = settingsManager.getCombinedTabSettings(tabIdentifier);
 
             JPanel dateFormatPanel = new JPanel();
             dateFormatPanel.setLayout(new BoxLayout(dateFormatPanel, BoxLayout.Y_AXIS));

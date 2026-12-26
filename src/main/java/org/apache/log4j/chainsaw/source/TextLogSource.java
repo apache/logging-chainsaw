@@ -68,6 +68,10 @@ public final class TextLogSource {
         source = sessionLabel(getName());
     }
 
+    public void removeChainsawEventBatchListener(ChainsawEventBatchListener listener) {
+        listeners.remove(listener);
+    }
+
     public void addChainsawEventBatchListener(ChainsawEventBatchListener listener) {
         listeners.add(listener);
     }

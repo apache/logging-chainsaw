@@ -41,12 +41,16 @@ final class ExpressionTabs implements ChainsawEventBatchListener {
     }
 
     void showAll(ChainsawEventBatchListener tab, List<ChainsawLoggingEvent> history) {
+        remove(tab);
+        add(null, tab, history);
+    }
+
+    void remove(ChainsawEventBatchListener tab) {
         tabs.removeIf(subscription -> {
             if (subscription.tab != tab) return false;
             subscription.cancelled = true;
             return true;
         });
-        add(null, tab, history);
     }
 
     private static final class Subscription implements ChainsawEventBatchListener {

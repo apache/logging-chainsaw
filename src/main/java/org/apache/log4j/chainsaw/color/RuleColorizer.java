@@ -229,4 +229,8 @@ public class RuleColorizer implements Colorizer {
 
         return sb.toString();
     }
+
+    public void removePropertyChangeListener(String name, PropertyChangeListener listener) {
+        colorChangeSupport.removePropertyChangeListener(name, listener);
+    }
 }
