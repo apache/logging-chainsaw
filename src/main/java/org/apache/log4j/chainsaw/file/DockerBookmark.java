@@ -189,23 +189,27 @@ final class DockerBookmark {
     }
 
     ProcessBuilder reader(Supplier<ProcessBuilder> cli, Container selected) {
-        ProcessBuilder builder;
-        if (selected.remote != null) {
-            builder =
-                    selected.remote.command("docker logs --tail " + tail + (follow ? " --follow " : " ") + selected.id);
-        } else {
-            builder = cli.get();
-            var args = builder.command();
-            args.addAll(List.of("--context", context, "logs", "--tail", Integer.toString(tail)));
-            if (follow) args.add("--follow");
-            args.add(selected.id);
-        }
+        return reader(cli, selected, null);
+    }
+
+    ProcessBuilder reader(Supplier<ProcessBuilder> cli, Container selected, String since) {
+        var options = new java.util.ArrayList<String>();
+        if (since == null) options.addAll(List.of("--tail", Integer.toString(tail)));
+        else options.addAll(List.of("--since", since));
+        if (follow) options.addAll(List.of("--timestamps", "--follow"));
+        options.add(selected.id);
+        if (selected.remote != null) return selected.remote.command("docker logs " + String.join(" ", options));
+        var builder = cli.get();
+        builder.command().addAll(List.of("--context", context, "logs"));
+        builder.command().addAll(options);
         return builder;
     }
 
     TextLogSource source(Supplier<ProcessBuilder> cli, Container selected, Consumer<String> status) {
-        var builder = reader(cli, selected);
-        var source = TextLogSource.docker(name + " · Docker " + context + "/" + selected.name, builder, status);
+        String title = name + " · Docker " + context + "/" + selected.name;
+        var source = follow
+                ? TextLogSource.dockerFollow(title, since -> reader(cli, selected, since), status)
+                : TextLogSource.docker(title, reader(cli, selected), status);
         if (!dialect.isEmpty()) source.setLayout(JavaLayout.compile(JavaLayout.Dialect.valueOf(dialect), pattern));
         return source;
     }

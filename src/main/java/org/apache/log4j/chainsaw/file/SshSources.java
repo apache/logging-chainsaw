@@ -347,9 +347,10 @@ final class SshSources extends JPanel {
         TextLogSource source;
         if (type == Mode.DOCKER) {
             var item = (DockerBookmark.Container) items.getSelectedValue();
-            source = TextLogSource.docker(
+            source = TextLogSource.dockerFollow(
                     label + " · Docker " + DockerPicker.label(item),
-                    remote.command("docker logs --tail 250 --follow " + item.id),
+                    since -> remote.command("docker logs " + (since == null ? "--tail 250" : "--since " + since)
+                            + " --timestamps --follow " + item.id),
                     ui::streamStatus);
         } else {
             String cmd =
