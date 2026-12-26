@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.Objects;
 
 /** Reads a snapshot or follows the file at a path across appends and rotation. */
@@ -31,6 +32,9 @@ final class LogFileReader {
     private long position;
     private Object fileKey;
     private boolean opened;
+    private FileTime modified;
+    private final byte[] tail = new byte[4096];
+    private final ByteBuffer check = ByteBuffer.allocate(tail.length);
 
     LogFileReader(Path path) {
         this.path = path;
@@ -46,12 +50,20 @@ final class LogFileReader {
                 lines.discardPartialLine();
                 position = 0;
             }
-            if (attributes.size() == position && opened) {
+            if (attributes.size() == position
+                    && opened
+                    && attributes.lastModifiedTime().equals(modified)) {
                 return;
             }
             try (SeekableByteChannel channel = Files.newByteChannel(path)) {
                 fileKey = attributes.fileKey();
                 opened = true;
+                modified = attributes.lastModifiedTime();
+                // A writer can truncate and refill the same file between polls.
+                if (position > 0 && !matchesTail(channel)) {
+                    lines.discardPartialLine();
+                    position = 0;
+                }
                 channel.position(position);
                 // Each read yields to Swing. Bound both the read size and the event count per batch.
                 ByteBuffer buffer = ByteBuffer.allocate((int) Math.min(2 * 1024 * 1024, attributes.size() - position));
@@ -62,6 +74,7 @@ final class LogFileReader {
                     if (count < 0) {
                         break;
                     }
+                    rememberTail(buffer.array(), count);
                     position += count;
                     lines.accept(buffer.array(), count);
                 }
@@ -74,5 +87,23 @@ final class LogFileReader {
             position = 0;
             lines.discardPartialLine();
         }
+    }
+
+    private boolean matchesTail(SeekableByteChannel channel) throws IOException {
+        int length = (int) Math.min(position, tail.length);
+        channel.position(position - length);
+        check.clear().limit(length);
+        while (check.hasRemaining()) {
+            if (channel.read(check) < 0) return false;
+        }
+        return java.util.Arrays.equals(tail, 0, length, check.array(), 0, length);
+    }
+
+    private void rememberTail(byte[] bytes, int count) {
+        int copied = Math.min(count, tail.length);
+        int previous = (int) Math.min(position, tail.length);
+        int keep = Math.min(previous, tail.length - copied);
+        System.arraycopy(tail, previous - keep, tail, 0, keep);
+        System.arraycopy(bytes, count - copied, tail, keep, copied);
     }
 }
