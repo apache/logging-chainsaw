@@ -78,6 +78,53 @@ public class StartScreenTest {
     }
 
     @Test
+    public void newWindowKeepsItsOwnReader() throws Exception {
+        var file = home.newFile("follow.log");
+        var other = new LogUI[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                ui.openLogFile(file, true);
+                var action = shortcut(java.awt.event.KeyEvent.VK_N);
+                assertEquals("New Window", action.getText());
+                action.doClick(0);
+                other[0] = java.util.Arrays.stream(java.awt.Window.getWindows())
+                        .filter(w -> w instanceof LogUI && w != ui && w.isShowing())
+                        .map(LogUI.class::cast)
+                        .findFirst()
+                        .orElseThrow();
+                assertSame(ui.recentFiles(), other[0].recentFiles());
+                assertTrue(other[0].getSources().isEmpty());
+                other[0].openLogFile(file, true);
+            });
+            SwingUtilities.invokeAndWait(() -> {
+                var first = ui.getSources().getFirst();
+                var second = other[0].getSources().getFirst();
+                assertNotSame(first, second);
+                assertTrue(first.isRunning());
+                ui.dispatchEvent(new java.awt.event.WindowEvent(ui, java.awt.event.WindowEvent.WINDOW_CLOSING));
+                assertFalse(first.isRunning());
+                assertTrue(second.isRunning());
+            });
+            java.nio.file.Files.writeString(file.toPath(), "after close\n", java.nio.file.StandardOpenOption.APPEND);
+            var received = new java.util.concurrent.atomic.AtomicBoolean();
+            for (int attempt = 0; attempt < 100 && !received.get(); attempt++) {
+                Thread.sleep(50);
+                SwingUtilities.invokeAndWait(() -> received.set(
+                        !other[0].getCurrentLogPanel().snapshotEvents().isEmpty()));
+            }
+            assertTrue(received.get());
+            SwingUtilities.invokeAndWait(() -> {
+                var second = other[0].getSources().getFirst();
+                other[0].closeSelectedTab();
+                assertFalse(second.isRunning());
+                assertFalse(other[0].isDisplayable());
+            });
+        } finally {
+            if (other[0] != null) SwingUtilities.invokeAndWait(other[0]::dispose);
+        }
+    }
+
+    @Test
     public void multipleFilesStayTogetherAndQueuedReadersDoNotStealFocus() throws Exception {
         var first = home.newFile("first.log");
         var second = home.newFile("second.log");
@@ -121,19 +168,21 @@ public class StartScreenTest {
     }
 
     @Test
-    public void pickerCloseControlsReflectTheNumberOfTabs() throws Exception {
+    public void lastPickerClosesTheWindow() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var tabs = ui.getTabbedPane();
             var header = (Container) tabs.getTabComponentAt(0);
             var close = (JButton) find(header, "Close New Tab");
-            assertFalse(close.isVisible());
+            assertTrue(close.isVisible());
             ui.newTab();
             assertTrue(close.isVisible());
             var selected = tabs.getSelectedComponent();
             close.doClick(0);
             assertSame(selected, tabs.getSelectedComponent());
-            assertFalse(shortcut(java.awt.event.KeyEvent.VK_W).isEnabled());
+            assertTrue(shortcut(java.awt.event.KeyEvent.VK_W).isEnabled());
             assertEquals(1, tabs.getTabCount());
+            shortcut(java.awt.event.KeyEvent.VK_W).doClick(0);
+            assertFalse(ui.isDisplayable());
         });
     }
 
@@ -203,9 +252,7 @@ public class StartScreenTest {
             assertSame(source, tabs.getSelectedComponent());
             close.doClick(0);
             assertTrue(ui.getSources().isEmpty());
-            assertEquals(1, tabs.getTabCount());
-            assertEquals("New Tab", tabs.getTitleAt(0));
-            assertNotNull(find((Container) tabs.getSelectedComponent(), "Open file"));
+            assertFalse(ui.isDisplayable());
         });
     }
 
