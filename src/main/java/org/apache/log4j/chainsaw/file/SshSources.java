@@ -24,6 +24,7 @@ import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import org.apache.log4j.chainsaw.logui.LogUI;
+import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.log4j.chainsaw.source.JavaLayout;
 import org.apache.log4j.chainsaw.source.TextLogSource;
 
@@ -65,6 +66,14 @@ final class SshSources extends JPanel {
     private final JavaLayout layout;
     java.nio.file.Path key;
     final JComboBox<String> savedHosts = new JComboBox<>();
+    final JButton saveHost = new JButton("Save host…");
+    final JButton forgetHost = new JButton("Forget…");
+    private final SshHostStore store;
+    private final List<RemoteHost> bookmarkHosts;
+
+    private record Choice(String name, RemoteHost remote) {}
+
+    private final List<Choice> choices = new java.util.ArrayList<>();
     final JButton save = new JButton("Save bookmark…");
     private final JLabel identity = new JLabel("SSH defaults");
     private List<?> results = List.of();
@@ -75,7 +84,16 @@ final class SshSources extends JPanel {
     }
 
     SshSources(JavaLayout layout, List<RemoteHost> hosts) {
+        this(
+                layout,
+                hosts,
+                new SshHostStore(SettingsManager.getSettingsDirectory().toPath()));
+    }
+
+    SshSources(JavaLayout layout, List<RemoteHost> hosts, SshHostStore store) {
         super(new BorderLayout(10, 12));
+        this.store = store;
+        bookmarkHosts = hosts;
         this.layout = layout;
         setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
         for (Mode option : Mode.values()) {
@@ -83,24 +101,26 @@ final class SshSources extends JPanel {
                 mode.addItem(option);
         }
         var header = new JPanel(new GridLayout(0, 1, 0, 6));
-        header.add(row("SSH host or alias", host));
-        if (!hosts.isEmpty()) {
-            savedHosts.addItem("Select a saved host…");
-            for (var remote : hosts)
-                savedHosts.addItem(remote.host() + " · "
-                        + (remote.identity() == null
-                                ? "SSH defaults"
-                                : remote.identity().toString()));
-            header.add(row("Saved hosts", savedHosts));
-            savedHosts.addActionListener(e -> {
-                int index = savedHosts.getSelectedIndex();
-                if (index <= 0) return;
-                var remote = hosts.get(index - 1);
-                savedHosts.setSelectedIndex(0);
-                host.setText(remote.host());
-                setKey(remote.identity());
-            });
-        }
+        var profiles = row("Saved hosts", savedHosts);
+        profiles.add(forgetHost, BorderLayout.EAST);
+        header.add(profiles);
+        var address = row("SSH host or alias", host);
+        address.add(saveHost, BorderLayout.EAST);
+        header.add(address);
+        savedHosts.setPrototypeDisplayValue("Example host · user@example.org");
+        reloadHosts(null);
+        savedHosts.addActionListener(e -> {
+            var choice = selectedHost();
+            forgetHost.setEnabled(choice != null && choice.name() != null);
+            if (choice != null
+                    && (!host.getText().equals(choice.remote().host())
+                            || !java.util.Objects.equals(key, choice.remote().identity()))) {
+                host.setText(choice.remote().host());
+                setKey(choice.remote().identity());
+            }
+        });
+        saveHost.addActionListener(e -> saveHost());
+        forgetHost.addActionListener(e -> forgetHost());
         identity.putClientProperty("html.disable", Boolean.TRUE);
         host.putClientProperty("JTextField.placeholderText", "user@host or SSH alias");
         path.putClientProperty("JTextField.placeholderText", "/var/log/application.log");
@@ -146,6 +166,79 @@ final class SshSources extends JPanel {
         reset();
     }
 
+    private Choice selectedHost() {
+        int index = savedHosts.getSelectedIndex();
+        return index > 0 ? choices.get(index - 1) : null;
+    }
+
+    private void reloadHosts(String selected) {
+        savedHosts.removeAllItems();
+        choices.clear();
+        savedHosts.addItem("Select a saved host…");
+        forgetHost.setEnabled(false);
+        var named = store.load();
+        named.forEach((name, remote) -> choices.add(new Choice(name, remote)));
+        for (var remote : bookmarkHosts) {
+            if (!named.containsValue(remote)) choices.add(new Choice(null, remote));
+        }
+        for (var choice : choices) {
+            var remote = choice.remote();
+            String label = choice.name() == null ? "Bookmark" : choice.name();
+            savedHosts.addItem(label + " · " + remote.host() + " · "
+                    + (remote.identity() == null
+                            ? "SSH defaults"
+                            : remote.identity().toString()));
+            if (selected != null && selected.equals(choice.name()))
+                savedHosts.setSelectedIndex(savedHosts.getItemCount() - 1);
+        }
+    }
+
+    private void saveHost() {
+        try {
+            var endpoint = remote();
+            var choice = selectedHost();
+            String initial = choice == null || choice.name() == null ? endpoint.host() : choice.name();
+            String name = JOptionPane.showInputDialog(this, "Host name for Saved hosts", initial);
+            if (name == null) return;
+            name = name.strip();
+            try {
+                store.save(name, endpoint, false);
+            } catch (java.nio.file.FileAlreadyExistsException exists) {
+                if (JOptionPane.showConfirmDialog(
+                                this,
+                                "Replace the saved host " + name
+                                        + "? Existing bookmarks will keep their connection settings.",
+                                "Update SSH host",
+                                JOptionPane.OK_CANCEL_OPTION)
+                        != JOptionPane.OK_OPTION) return;
+                store.save(name, endpoint, true);
+            }
+            reloadHosts(name);
+            status.setText("Host saved. Select a source to continue.");
+        } catch (IllegalArgumentException | java.io.IOException ex) {
+            status.setText(ex.getMessage());
+        }
+    }
+
+    private void forgetHost() {
+        var choice = selectedHost();
+        if (choice == null || choice.name() == null) return;
+        if (JOptionPane.showConfirmDialog(
+                        this,
+                        "Forget " + choice.name() + "? Existing bookmarks and open connections will stay available.",
+                        "Forget SSH host",
+                        JOptionPane.OK_CANCEL_OPTION)
+                != JOptionPane.OK_OPTION) return;
+        try {
+            store.remove(choice.name());
+            reloadHosts(null);
+            host.setText("");
+            status.setText("Host removed. Bookmarks still supply their own addresses.");
+        } catch (java.io.IOException ex) {
+            status.setText(ex.getMessage());
+        }
+    }
+
     private static JPanel row(String text, JComponent field) {
         var row = new JPanel(new BorderLayout(10, 0));
         var label = new JLabel(text);
@@ -156,7 +249,7 @@ final class SshSources extends JPanel {
         return row;
     }
 
-    private static void onEdit(JTextField field, Runnable run) {
+    static void onEdit(JTextField field, Runnable run) {
         field.getDocument().addDocumentListener(new DocumentListener() {
             public void changedUpdate(DocumentEvent e) {
                 run.run();
@@ -204,6 +297,7 @@ final class SshSources extends JPanel {
         connect.setText("Connect");
         connect.setVisible(type.discover());
         connect.setEnabled(!host.getText().isBlank());
+        saveHost.setEnabled(!host.getText().isBlank());
         if (type.discover()) {
             body.add(row("Search", search), BorderLayout.NORTH);
             body.add(new JScrollPane(items));
