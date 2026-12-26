@@ -46,22 +46,25 @@ public class DesktopDefaultsTest {
             SwingUtilities.invokeAndWait(() -> {
                 var settings = new SettingsManager();
                 var config = settings.getGlobalConfiguration();
-                config.setProperty("main.window.x", 78);
-                config.setProperty("main.window.y", 85);
-                config.setProperty("main.window.width", 910);
-                config.setProperty("main.window.height", 600);
+                var area = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+                var initial = new Rectangle(area.x + 15, area.y + 15, area.width - 80, area.height - 80);
+                var moved = new Rectangle(area.x + 30, area.y + 25, area.width - 60, area.height - 60);
+                config.setProperty("main.window.x", initial.x);
+                config.setProperty("main.window.y", initial.y);
+                config.setProperty("main.window.width", initial.width);
+                config.setProperty("main.window.height", initial.height);
                 var ui = new LogUI(settings);
                 try {
                     ui.activateViewer();
-                    assertEquals(new Rectangle(78, 85, 910, 600), ui.getBounds());
+                    assertEquals(initial, ui.getBounds());
                     assertEquals(Frame.NORMAL, ui.getExtendedState());
-                    ui.setBounds(120, 110, 950, 620);
+                    ui.setBounds(moved);
                     ui.saveWindowSettings();
                     settings.saveGlobalSettings();
                     var restored = new LogUI(new SettingsManager());
                     try {
                         restored.activateViewer();
-                        assertEquals(new Rectangle(120, 110, 950, 620), restored.getBounds());
+                        assertEquals(moved, restored.getBounds());
                     } finally {
                         restored.dispose();
                     }
