@@ -30,7 +30,6 @@ import java.util.*;
 import java.util.List;
 import javax.swing.*;
 import javax.swing.event.EventListenerList;
-import org.apache.commons.configuration2.AbstractConfiguration;
 import org.apache.log4j.chainsaw.*;
 import org.apache.log4j.chainsaw.components.about.ChainsawAbout;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
@@ -41,6 +40,7 @@ import org.apache.log4j.chainsaw.help.HelpManager;
 import org.apache.log4j.chainsaw.icons.ChainsawIcons;
 import org.apache.log4j.chainsaw.osx.OSXIntegration;
 import org.apache.log4j.chainsaw.prefs.MRUFileList;
+import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.log4j.chainsaw.source.JavaLayout;
 import org.apache.log4j.chainsaw.source.TextLogSource;
@@ -93,7 +93,7 @@ public class LogUI extends JFrame {
      */
     private final EventListenerList shutdownListenerList = new EventListenerList();
 
-    private final AbstractConfiguration configuration;
+    private final Settings configuration;
     private final MRUFileList recent;
 
     public MRUFileList recentFiles() {
@@ -253,7 +253,7 @@ public class LogUI extends JFrame {
             source.setName(base + " (" + suffix++ + ")");
         }
         if (source.isLive()) {
-            AbstractConfiguration settings = settingsManager.getTabSettings(source.getName());
+            Settings settings = settingsManager.getTabSettings(source.getName());
             if (!settings.containsKey("cyclic")) {
                 settings.setProperty("cyclic", true);
             }

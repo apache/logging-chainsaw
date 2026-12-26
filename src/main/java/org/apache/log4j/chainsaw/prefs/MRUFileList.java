@@ -21,18 +21,17 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.commons.configuration2.AbstractConfiguration;
 
 /** Local files only. Reading the list never checks a disk or connects to a source. */
 public final class MRUFileList {
     private static final int LIMIT = 5;
-    private final AbstractConfiguration settings;
+    private final Settings settings;
     private final List<Entry> files = new ArrayList<>();
     private final List<Runnable> listeners = new ArrayList<>();
 
     public record Entry(File file, boolean follow) {}
 
-    public MRUFileList(AbstractConfiguration settings) {
+    public MRUFileList(Settings settings) {
         this.settings = settings;
         for (int i = 0; i < LIMIT; i++) {
             String key = "recent.file." + i;

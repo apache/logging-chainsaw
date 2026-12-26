@@ -70,7 +70,7 @@ public class LogSplitPaneTest {
 
     @Test
     public void remembersPlacementPerTabAndDefaultsToAuto() {
-        var config = new org.apache.commons.configuration2.BaseConfiguration();
+        var config = new org.apache.log4j.chainsaw.prefs.Settings();
         var prefs = new LogPanelPreferenceModel(config);
         assertEquals(LogSplitPane.Placement.AUTO, prefs.detailPlacement());
         assertEquals("HH:mm:ss.SSS", prefs.getDateFormatPattern());

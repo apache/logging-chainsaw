@@ -21,11 +21,10 @@ import javax.swing.*;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeModel;
-import org.apache.commons.configuration2.AbstractConfiguration;
-import org.apache.commons.configuration2.event.ConfigurationEvent;
 import org.apache.log4j.chainsaw.AbstractPreferencePanel;
 import org.apache.log4j.chainsaw.BasicPrefPanel;
 import org.apache.log4j.chainsaw.JTextComponentFormatter;
+import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 
 /**
@@ -380,7 +379,7 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
          * DOCUMENT ME!
          */
         private void initPanelComponents() {
-            AbstractConfiguration updatableTabConfig = settingsManager.getTabSettings(tabIdentifier);
+            Settings updatableTabConfig = settingsManager.getTabSettings(tabIdentifier);
 
             JTextComponentFormatter.applySystemFontAndSize(clearTableExpression);
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
@@ -420,7 +419,7 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
          * DOCUMENT ME!
          */
         private void setupListeners() {
-            AbstractConfiguration tabConfig = settingsManager.getTabSettings(tabIdentifier);
+            Settings tabConfig = settingsManager.getTabSettings(tabIdentifier);
 
             wrapMessage.addActionListener(e -> logPanelPreferenceModel.setWrapMessage(wrapMessage.isSelected()));
 
@@ -430,21 +429,21 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
             highlightSearchMatchText.addActionListener(
                     e -> logPanelPreferenceModel.setHighlightSearchMatchText(highlightSearchMatchText.isSelected()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.WRAP_MSG)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 wrapMessage.setSelected(value);
             });
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.SEARCH_RESULTS_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 searchResultsVisible.setSelected(value);
             });
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.HIGHLIGHT_SEARCH_MATCH_TEXT)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 highlightSearchMatchText.setSelected(value);
             });
 
@@ -457,24 +456,24 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
                     .addActionListener(e -> logPanelPreferenceModel.setClearTableExpression(
                             clearTableExpression.getText().trim()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.TOOL_TIPS_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 toolTips.setSelected(value);
             });
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.THUMBNAIL_BAR_TOOL_TIPS_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 thumbnailBarToolTips.setSelected(value);
             });
 
             detailPanelVisible.addActionListener(
                     e -> logPanelPreferenceModel.setDetailPaneVisible(detailPanelVisible.isSelected()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.DETAIL_PANE_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 detailPanelVisible.setSelected(value);
             });
 
@@ -484,29 +483,29 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
             showMillisDeltaAsGap.addActionListener(
                     e -> logPanelPreferenceModel.setShowMillisDeltaAsGap(showMillisDeltaAsGap.isSelected()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.SHOW_MILLIS_DELTA_AS_GAP)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 showMillisDeltaAsGap.setSelected(value);
             });
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.SCROLL_TO_BOTTOM)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 scrollToBottom.setSelected(value);
             });
 
             loggerTreePanel.addActionListener(
                     e -> logPanelPreferenceModel.setLogTreePanelVisible(loggerTreePanel.isSelected()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.LOG_TREE_PANEL_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 loggerTreePanel.setSelected(value);
             });
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.CLEAR_TABLE_EXPRESSION)) return;
-                clearTableExpression.setText(evt.getPropertyValue().toString());
+                clearTableExpression.setText(evt.getNewValue().toString());
             });
         }
     }

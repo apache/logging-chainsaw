@@ -79,8 +79,7 @@ public class CloseTabTest {
     @Test
     public void closeStopsOnlyTheSelectedReaderAndAllowsReopening() throws Exception {
         var global = settings.getGlobalConfiguration();
-        var event = org.apache.commons.configuration2.event.ConfigurationEvent.ANY;
-        int listeners = global.getEventListeners(event).size();
+        int listeners = global.listenerCount();
         follow("one.log");
         follow("two.log");
         SwingUtilities.invokeAndWait(() -> {
@@ -108,7 +107,7 @@ public class CloseTabTest {
             assertEquals(1, ui.getTabbedPane().getTabCount());
             assertEquals("Start", ui.getTabbedPane().getTitleAt(0));
             assertFalse(closeAction().isEnabled());
-            assertEquals(listeners, global.getEventListeners(event).size());
+            assertEquals(listeners, global.listenerCount());
         });
     }
 

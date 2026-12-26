@@ -315,14 +315,14 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
         private void setupListeners() {
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.SHOW_SPLASH)) {
-                    boolean value = (Boolean) evt.getPropertyValue();
+                    boolean value = (Boolean) evt.getNewValue();
                     showSplash.setSelected(value);
                 }
             });
 
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.RESPONSIVENESS)) {
-                    int value = (Integer) evt.getPropertyValue();
+                    int value = (Integer) evt.getNewValue();
                     if (value >= 1000) {
                         int newValue = (value - 750) / 1000;
                         logger.debug("Adjusting old Responsiveness value from {} to {}", value, newValue);
@@ -335,19 +335,19 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
 
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.TOOL_TIP_DISPLAY_MILLIS)) {
-                    toolTipDisplayMillis.setText(evt.getPropertyValue().toString());
+                    toolTipDisplayMillis.setText(evt.getNewValue().toString());
                 }
             });
 
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.CYCLIC_BUFFER_SIZE)) {
-                    cyclicBufferSize.setText(evt.getPropertyValue().toString());
+                    cyclicBufferSize.setText(evt.getNewValue().toString());
                 }
             });
 
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.CONFIRM_EXIT)) {
-                    boolean value = (Boolean) evt.getPropertyValue();
+                    boolean value = (Boolean) evt.getNewValue();
                     confirmExit.setSelected(value);
                 }
             });

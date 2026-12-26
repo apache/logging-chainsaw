@@ -21,13 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import org.apache.commons.configuration2.AbstractConfiguration;
-import org.apache.commons.configuration2.CombinedConfiguration;
-import org.apache.commons.configuration2.PropertiesConfiguration;
-import org.apache.commons.configuration2.convert.DefaultListDelimiterHandler;
-import org.apache.commons.configuration2.ex.ConfigurationException;
-import org.apache.commons.configuration2.io.FileHandler;
-import org.apache.commons.configuration2.tree.OverrideCombiner;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -43,32 +36,26 @@ public final class SettingsManager {
 
     private static final String GLOBAL_SETTINGS_FILE_NAME = "chainsaw.global.properties";
 
-    private record SettingsFile(PropertiesConfiguration config, FileHandler handler) {
+    private record SettingsFile(Settings config, File destination) {
         static SettingsFile load(File file, String defaults) {
-            var config = new PropertiesConfiguration();
-            config.setListDelimiterHandler(new DefaultListDelimiterHandler(','));
-            var handler = new FileHandler(config);
-            try {
-                if (file.exists()) {
-                    handler.load(file);
-                } else {
-                    handler.load(SettingsManager.class.getResource(defaults));
-                }
-                handler.setFile(file);
-                return new SettingsFile(config, handler);
-            } catch (ConfigurationException ex) {
+            var config = new Settings();
+            try (var in = file.exists()
+                    ? java.nio.file.Files.newInputStream(file.toPath())
+                    : SettingsManager.class.getResourceAsStream(defaults)) {
+                config.load(in);
+                return new SettingsFile(config, file);
+            } catch (java.io.IOException | IllegalArgumentException ex) {
                 logger.error("Unable to load settings from {}", file, ex);
-                // Keep the original file intact if it could not be read.
-                return new SettingsFile(config, null);
+                return new SettingsFile(new Settings(), null);
             }
         }
 
         void save() {
-            if (handler == null) return;
+            if (destination == null) return;
             try {
-                handler.save();
-            } catch (ConfigurationException ex) {
-                logger.error("Unable to save settings to {}", handler.getFile(), ex);
+                config.save(destination.toPath());
+            } catch (java.io.IOException ex) {
+                logger.error("Unable to save settings to {}", destination, ex);
             }
         }
     }
@@ -84,18 +71,12 @@ public final class SettingsManager {
         global = SettingsFile.load(new File(settingsDir, GLOBAL_SETTINGS_FILE_NAME), "default.properties");
     }
 
-    public AbstractConfiguration getGlobalConfiguration() {
+    public Settings getGlobalConfiguration() {
         return global.config();
     }
 
-    public CombinedConfiguration getCombinedTabSettings(String identifier) {
-        // Override combiner: nodes in the first structure take precedence over the second
-        CombinedConfiguration combinedConfig = new CombinedConfiguration(new OverrideCombiner());
-
-        combinedConfig.addConfiguration(getTabSettings(identifier));
-        combinedConfig.addConfiguration(getGlobalConfiguration());
-
-        return combinedConfig;
+    public Settings getCombinedTabSettings(String identifier) {
+        return getTabSettings(identifier).over(getGlobalConfiguration());
     }
 
     private static SettingsFile loadTab(String identifier) {
@@ -110,7 +91,7 @@ public final class SettingsManager {
         return SettingsFile.load(file, "logpanel.properties");
     }
 
-    public AbstractConfiguration getTabSettings(String identifier) {
+    public Settings getTabSettings(String identifier) {
         return tabSettings.computeIfAbsent(identifier, SettingsManager::loadTab).config();
     }
 

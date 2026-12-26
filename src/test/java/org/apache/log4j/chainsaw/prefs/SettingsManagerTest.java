@@ -64,11 +64,12 @@ public class SettingsManagerTest {
     public void preservesExistingListsAndOverridesAcrossSaveAll() throws Exception {
         var dir = Files.createDirectory(home.getRoot().toPath().resolve(".chainsaw"));
         Files.writeString(dir.resolve("chainsaw.global.properties"), "mode=global\nshared=yes\n");
-        Files.writeString(dir.resolve("orders-tab.properties"), "mode=local\nfilters=api,orders\\,west\n");
+        Files.writeString(
+                dir.resolve("orders-tab.properties"), "mode=local\nlogpanel.hiddenLoggers=api,orders\\,west\n");
         var settings = new SettingsManager();
         var tab = settings.getTabSettings("orders");
-        assertArrayEquals(new String[] {"api", "orders,west"}, tab.getStringArray("filters"));
-        tab.addProperty("filters", "payments");
+        assertArrayEquals(new String[] {"api", "orders,west"}, tab.getStringArray("logpanel.hiddenLoggers"));
+        tab.setProperty("logpanel.hiddenLoggers", java.util.List.of("api", "orders,west", "payments"));
         settings.saveAllSettings();
         var restored = new SettingsManager();
         var combined = restored.getCombinedTabSettings("orders");
@@ -76,7 +77,7 @@ public class SettingsManagerTest {
         assertEquals("yes", combined.getString("shared"));
         assertArrayEquals(
                 new String[] {"api", "orders,west", "payments"},
-                restored.getTabSettings("orders").getStringArray("filters"));
+                restored.getTabSettings("orders").getStringArray("logpanel.hiddenLoggers"));
     }
 
     @Test
@@ -87,5 +88,93 @@ public class SettingsManagerTest {
         assertFalse(Files.exists(home.getRoot().toPath().resolve("orders-tab.properties")));
         assertEquals("remote", new SettingsManager().getTabSettings("../orders").getString("mode"));
         assertNull(settings.getTabSettings("orders").getString("mode"));
+    }
+
+    @Test
+    public void preservesRepeatedLegacyKeysAndLiteralCommas() throws Exception {
+        var dir = Files.createDirectory(home.getRoot().toPath().resolve(".chainsaw"));
+        Files.writeString(
+                dir.resolve("old-tab.properties"),
+                "defaultColumnNames=one\ndefaultColumnNames=two,three\\,four\ncolor=#123456\nmode=RIGHT\n");
+        var settings = new SettingsManager();
+        var tab = settings.getTabSettings("old");
+        assertArrayEquals(new String[] {"one", "two", "three,four"}, tab.getStringArray("defaultColumnNames"));
+        assertEquals(java.awt.Color.decode("#123456"), tab.getColor("color", java.awt.Color.WHITE));
+        assertEquals(Side.RIGHT, tab.getEnum("mode", Side.AUTO));
+        tab.setProperty("pattern", "HH:mm:ss,SSS");
+        settings.saveAllSettings();
+        var loaded = new SettingsManager().getTabSettings("old");
+        assertEquals("HH:mm:ss,SSS", loaded.getString("pattern"));
+        assertArrayEquals(new String[] {"one", "two", "three,four"}, loaded.getStringArray("defaultColumnNames"));
+    }
+
+    private enum Side {
+        AUTO,
+        RIGHT
+    }
+
+    @Test
+    public void doesNotReplaceBrokenPreferences() throws Exception {
+        var dir = Files.createDirectory(home.getRoot().toPath().resolve(".chainsaw"));
+        var file = dir.resolve("chainsaw.global.properties");
+        Files.writeString(file, "bad=\\uqqqq\n");
+        new SettingsManager().saveGlobalSettings();
+        assertEquals("bad=\\uqqqq\n", Files.readString(file));
+    }
+
+    @Test
+    public void configurationLibraryIsAbsent() {
+        assertNull(getClass()
+                .getClassLoader()
+                .getResource("org/apache/commons/configuration2/AbstractConfiguration.class"));
+    }
+
+    @Test
+    public void updatesNotifyWithTheOriginalType() {
+        var config = new SettingsManager().getGlobalConfiguration();
+        var values = new java.util.ArrayList<Object>();
+        config.addEventListener(change -> values.add(change.getNewValue()));
+        config.setProperty("count", 42);
+        config.setProperty("visible", false);
+        assertEquals(java.util.List.of(42, false), values);
+    }
+
+    @Test
+    public void backsUpLegacyPreferencesOnlyOnce() throws Exception {
+        var dir = Files.createDirectory(home.getRoot().toPath().resolve(".chainsaw"));
+        var file = dir.resolve("orders-tab.properties");
+        var backup = dir.resolve("orders-tab.properties.bak");
+        String original = "# previous preferences\npattern=HH:mm:ss,SSS\n";
+        Files.writeString(file, original);
+        var settings = new SettingsManager();
+        var tab = settings.getTabSettings("orders");
+        assertEquals("HH:mm:ss,SSS", tab.getString("pattern"));
+        tab.setProperty("path", "C:\\logs\\a,b");
+        settings.saveAllSettings();
+        assertEquals(original, Files.readString(backup));
+        assertFalse(Files.exists(dir.resolve("chainsaw.global.properties.bak")));
+        var restored = new SettingsManager();
+        assertEquals("C:\\logs\\a,b", restored.getTabSettings("orders").getString("path"));
+        restored.saveAllSettings();
+        assertEquals(original, Files.readString(backup));
+        assertFalse(Files.exists(dir.resolve("chainsaw.global.properties.bak")));
+    }
+
+    @Test
+    public void onlyListsRequireSpecialDecoding() throws Exception {
+        var settings = new SettingsManager();
+        var tab = settings.getTabSettings("demo");
+        var names = java.util.List.of("abc", "def,ghi", "ä", "abc\\foo", "", " spaced ");
+        tab.setProperty("logpanel.hiddenLoggers", names);
+        tab.setProperty("dateFormatPattern", "HH:mm:ss,SSS");
+        tab.setProperty("path", "C:\\logs\\a,b");
+        settings.releaseTab("demo");
+        var raw = new java.util.Properties();
+        try (var in = Files.newInputStream(home.getRoot().toPath().resolve(".chainsaw/demo-tab.properties"))) {
+            raw.load(in);
+        }
+        assertEquals("HH:mm:ss,SSS", raw.getProperty("dateFormatPattern"));
+        assertEquals("C:\\logs\\a,b", raw.getProperty("path"));
+        assertEquals(names, settings.getTabSettings("demo").getList("logpanel.hiddenLoggers", java.util.List.of()));
     }
 }

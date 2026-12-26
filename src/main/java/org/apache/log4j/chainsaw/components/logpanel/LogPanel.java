@@ -282,7 +282,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.SCROLL_TO_BOTTOM)) {
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 if (value) {
                     scrollToBottom();
                 }
@@ -331,7 +331,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          */
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.WRAP_MSG)) {
-                boolean wrap = (Boolean) evt.getPropertyValue();
+                boolean wrap = (Boolean) evt.getNewValue();
                 renderer.setWrapMessage(wrap);
                 table.tableChanged(new TableModelEvent(tableModel));
                 searchRenderer.setWrapMessage(wrap);
@@ -341,7 +341,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.SEARCH_RESULTS_VISIBLE)) {
-                boolean displaySearchResultsInDetailsIfAvailable = (Boolean) evt.getPropertyValue();
+                boolean displaySearchResultsInDetailsIfAvailable = (Boolean) evt.getNewValue();
                 if (displaySearchResultsInDetailsIfAvailable) {
                     showSearchResults();
                 } else {
@@ -352,7 +352,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.HIGHLIGHT_SEARCH_MATCH_TEXT)) {
-                boolean highlightText = (Boolean) evt.getPropertyValue();
+                boolean highlightText = (Boolean) evt.getNewValue();
                 renderer.setHighlightSearchMatchText(highlightText);
                 table.tableChanged(new TableModelEvent(tableModel));
                 searchRenderer.setHighlightSearchMatchText(highlightText);
@@ -362,7 +362,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.DETAIL_PANE_VISIBLE)) {
-                boolean detailPaneVisible = (Boolean) evt.getPropertyValue();
+                boolean detailPaneVisible = (Boolean) evt.getNewValue();
                 if (detailPaneVisible) {
                     showDetailPane();
                 } else {
@@ -376,7 +376,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.LOG_TREE_PANEL_VISIBLE)) {
-                boolean newValue = (Boolean) evt.getPropertyValue();
+                boolean newValue = (Boolean) evt.getNewValue();
                 if (newValue) {
                     showLogTreePanel();
                 } else {
@@ -387,7 +387,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.TOOL_TIPS_VISIBLE)) {
-                boolean toolTips = (Boolean) evt.getPropertyValue();
+                boolean toolTips = (Boolean) evt.getNewValue();
                 renderer.setToolTipsVisible(toolTips);
                 searchRenderer.setToolTipsVisible(toolTips);
                 searchToggleToolTips.setSelected(toolTips);
@@ -432,7 +432,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.CLEAR_TABLE_EXPRESSION)) {
-                String expression = evt.getPropertyValue().toString();
+                String expression = evt.getNewValue().toString();
                 try {
                     clearTableExpressionRule = ExpressionRule.getRule(expression);
                     logger.info("clearTableExpressionRule set to: " + expression);
@@ -444,7 +444,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         });
 
         logPanelPreferenceModel.addEventListener(evt -> {
-            if (!evt.isBeforeUpdate() && evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_PATTERN)
+            if (evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_PATTERN)
                     || evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_TIME_ZONE)) {
 
                 isoButton.setSelected(logPanelPreferenceModel.isUseISO8601Format());
@@ -493,14 +493,14 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.LOG_TREE_PANEL_VISIBLE)) {
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 menuItemLoggerTree.setSelected(value);
             }
         });
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.DETAIL_PANE_VISIBLE)) {
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 menuItemToggleDetails.setSelected(value);
             }
         });
@@ -2464,7 +2464,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.PAUSED)) {
-                dockPauseButton.getModel().setSelected((boolean) evt.getPropertyValue());
+                dockPauseButton.getModel().setSelected((boolean) evt.getNewValue());
             }
         });
 
@@ -2496,7 +2496,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         final SmallToggleButton toggleLogTreeButton = new SmallToggleButton(dockToggleLogTreeAction);
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.LOG_TREE_PANEL_VISIBLE)) {
-                toggleLogTreeButton.setSelected((Boolean) evt.getPropertyValue());
+                toggleLogTreeButton.setSelected((Boolean) evt.getNewValue());
             }
         });
 
@@ -2541,7 +2541,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.SCROLL_TO_BOTTOM)) {
-                toggleScrollToBottomButton.setSelected((Boolean) evt.getPropertyValue());
+                toggleScrollToBottomButton.setSelected((Boolean) evt.getNewValue());
             }
         });
 
@@ -2768,7 +2768,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         detectedColumns.add(ChainsawConstants.LEVEL_COL_NAME);
         updateColumns();
         logPanelPreferenceModel.addEventListener(evt -> {
-            if (!evt.isBeforeUpdate() && evt.getPropertyName().startsWith(LogPanelPreferenceModel.COLUMN_MODE)) {
+            if (evt.getPropertyName().startsWith(LogPanelPreferenceModel.COLUMN_MODE)) {
                 updateColumns();
             }
         });

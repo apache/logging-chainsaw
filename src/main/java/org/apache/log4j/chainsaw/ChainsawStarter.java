@@ -24,10 +24,10 @@ import java.security.Permissions;
 import java.security.Policy;
 import java.util.Properties;
 import javax.swing.*;
-import org.apache.commons.configuration2.AbstractConfiguration;
 import org.apache.log4j.chainsaw.components.splash.SplashViewer;
 import org.apache.log4j.chainsaw.logui.LogUI;
 import org.apache.log4j.chainsaw.osx.OSXIntegration;
+import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -55,7 +55,7 @@ public class ChainsawStarter {
 
         SettingsManager settingsManager = new SettingsManager();
 
-        AbstractConfiguration configuration = settingsManager.getGlobalConfiguration();
+        Settings configuration = settingsManager.getGlobalConfiguration();
         EventQueue.invokeLater(() -> {
             String lookAndFeelClassName = configuration.getString("lookAndFeelClassName");
             if (lookAndFeelClassName == null || lookAndFeelClassName.trim().isEmpty()) {
@@ -79,7 +79,7 @@ public class ChainsawStarter {
     public static void createChainsawGUI(SettingsManager settingsManager) {
         SplashViewer splashViewer = new SplashViewer();
 
-        AbstractConfiguration configuration = settingsManager.getGlobalConfiguration();
+        Settings configuration = settingsManager.getGlobalConfiguration();
         if (configuration.getBoolean("okToRemoveSecurityManager", false)) {
             System.setSecurityManager(null);
             // this SHOULD set the Policy/Permission stuff for any

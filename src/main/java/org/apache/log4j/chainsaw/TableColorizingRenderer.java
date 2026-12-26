@@ -30,10 +30,10 @@ import javax.swing.border.Border;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableColumn;
 import javax.swing.text.*;
-import org.apache.commons.configuration2.AbstractConfiguration;
 import org.apache.log4j.chainsaw.color.RuleColorizer;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanelPreferenceModel;
 import org.apache.log4j.chainsaw.icons.LevelIconFactory;
+import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.log4j.helpers.Constants;
 import org.apache.log4j.rule.Rule;
@@ -485,7 +485,7 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
         Color background;
         Color foreground;
         Rule loggerRule = colorizer.getLoggerRule();
-        AbstractConfiguration configuration = settingsManager.getGlobalConfiguration();
+        Settings configuration = settingsManager.getGlobalConfiguration();
         boolean loggerMatch = loggerRule != null && loggerRule.evaluate(loggingEventWrapper.getLoggingEvent(), null);
         if (loggerMatch
                 || (colorizeSearch
@@ -516,12 +516,10 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                 background = table.getSelectionBackground();
                 foreground = table.getSelectionForeground();
             } else if (row % 2 != 0) {
-                background = configuration.get(
-                        Color.class,
+                background = configuration.getColor(
                         "alternatingColorBackground",
                         flat ? (dark ? DARK_STRIPE : LIGHT_STRIPE) : ChainsawConstants.COLOR_ODD_ROW_BACKGROUND);
-                foreground = configuration.get(
-                        Color.class,
+                foreground = configuration.getColor(
                         "alternatingColorForeground",
                         flat ? table.getForeground() : ChainsawConstants.COLOR_ODD_ROW_FOREGROUND);
             } else {

@@ -58,7 +58,7 @@ public class ChainsawStatusBar extends JPanel {
 
         applicationPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(ApplicationPreferenceModel.STATUS_BAR_VISIBLE)) {
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 setVisible(value);
             }
         });

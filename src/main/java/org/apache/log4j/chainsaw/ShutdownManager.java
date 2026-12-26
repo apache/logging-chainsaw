@@ -21,8 +21,8 @@ import java.awt.event.ActionEvent;
 import java.util.List;
 import javax.swing.*;
 import javax.swing.event.EventListenerList;
-import org.apache.commons.configuration2.AbstractConfiguration;
 import org.apache.log4j.chainsaw.osx.OSXIntegration;
+import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.source.TextLogSource;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -31,7 +31,7 @@ public class ShutdownManager {
     private static final Logger logger = LogManager.getLogger(ShutdownManager.class);
 
     private final JFrame logUI;
-    private final AbstractConfiguration configuration;
+    private final Settings configuration;
     private final List<TextLogSource> sources;
     private final EventListenerList shutdownListenerList;
 
@@ -43,10 +43,7 @@ public class ShutdownManager {
     private Action shutdownAction = null;
 
     public ShutdownManager(
-            JFrame logUI,
-            AbstractConfiguration configuration,
-            List<TextLogSource> sources,
-            EventListenerList shutdownListenerList) {
+            JFrame logUI, Settings configuration, List<TextLogSource> sources, EventListenerList shutdownListenerList) {
         this.logUI = logUI;
         this.configuration = configuration;
         this.sources = sources;

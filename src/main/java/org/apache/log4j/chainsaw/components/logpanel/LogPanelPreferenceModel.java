@@ -16,12 +16,11 @@
  */
 package org.apache.log4j.chainsaw.components.logpanel;
 
+import java.beans.PropertyChangeListener;
 import java.util.*;
-import org.apache.commons.configuration2.AbstractConfiguration;
-import org.apache.commons.configuration2.event.ConfigurationEvent;
-import org.apache.commons.configuration2.event.EventListener;
 import org.apache.log4j.chainsaw.ChainsawConstants;
 import org.apache.log4j.chainsaw.layout.DefaultLayoutFactory;
+import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.helpers.Constants;
 
 /**
@@ -56,7 +55,7 @@ public class LogPanelPreferenceModel {
     }
 
     ColumnMode columnMode(String name) {
-        return tabConfig.get(ColumnMode.class, COLUMN_MODE + name, ColumnMode.Auto);
+        return tabConfig.getEnum(COLUMN_MODE + name, ColumnMode.Auto);
     }
 
     void setColumnMode(String name, ColumnMode mode) {
@@ -69,7 +68,7 @@ public class LogPanelPreferenceModel {
     private static final String LOG_TREE_DIVIDER_LOCATION = "logpanel.logTreeDividerLocation";
     private static final String CONVERSION_PATTERN = "logpanel.conversionPattern";
     public static final String DATE_FORMAT_PATTERN = "dateFormatPattern";
-    AbstractConfiguration tabConfig;
+    Settings tabConfig;
 
     private final String defaultDateFormatPattern = Constants.SIMPLE_TIME_PATTERN;
     private boolean loggerDetected;
@@ -120,12 +119,12 @@ public class LogPanelPreferenceModel {
             ChainsawConstants.MESSAGE_COL_NAME,
             650);
 
-    public LogPanelPreferenceModel(AbstractConfiguration tabConfig) {
+    public LogPanelPreferenceModel(Settings tabConfig) {
         this.tabConfig = tabConfig;
     }
 
-    public void addEventListener(EventListener<ConfigurationEvent> listener) {
-        tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, listener);
+    public void addEventListener(PropertyChangeListener listener) {
+        tabConfig.addEventListener(listener);
     }
 
     public void setCyclic(boolean cyclic) {
@@ -322,7 +321,7 @@ public class LogPanelPreferenceModel {
     }
 
     public Collection<String> getHiddenLoggers() {
-        return tabConfig.getList(String.class, HIDDEN_LOGGERS, Collections.emptyList());
+        return tabConfig.getList(HIDDEN_LOGGERS, Collections.emptyList());
     }
 
     public String getDateFormatTimeZone() {

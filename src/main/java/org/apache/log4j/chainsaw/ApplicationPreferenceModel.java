@@ -17,12 +17,11 @@
 package org.apache.log4j.chainsaw;
 
 import java.awt.*;
+import java.beans.PropertyChangeListener;
 import java.util.List;
 import javax.swing.*;
-import org.apache.commons.configuration2.AbstractConfiguration;
-import org.apache.commons.configuration2.event.ConfigurationEvent;
-import org.apache.commons.configuration2.event.EventListener;
 import org.apache.log4j.chainsaw.color.RuleColorizer;
+import org.apache.log4j.chainsaw.prefs.Settings;
 
 /**
  * Encapsulates the Chainsaw Application wide properties
@@ -47,7 +46,7 @@ public class ApplicationPreferenceModel {
     public static final String SHOW_SPLASH = "showSplash";
     public static final String DEFAULT_COLUMN_NAMES = "defaultColumnNames";
     public static final String BYPASS_SEARCH_COLORS = "bypassSearchColors";
-    private final AbstractConfiguration globalConfiguration;
+    private final Settings globalConfiguration;
     private final int toolTipDisplayMillisDefault = 4000;
     private final int cyclicBufferSizeDefault = 50000;
     private final int responsivenessDefault = 3;
@@ -65,12 +64,12 @@ public class ApplicationPreferenceModel {
     private final boolean showSplashDefault = true;
     private List<String> defaultColumns = List.of("LOGGER", "MARKER", "TIMESTAMP", "LEVEL", "MESSAGE");
 
-    public ApplicationPreferenceModel(AbstractConfiguration globalConfiguration) {
+    public ApplicationPreferenceModel(Settings globalConfiguration) {
         this.globalConfiguration = globalConfiguration;
     }
 
-    public void addEventListener(EventListener<ConfigurationEvent> listener) {
-        globalConfiguration.addEventListener(ConfigurationEvent.SET_PROPERTY, listener);
+    public void addEventListener(PropertyChangeListener listener) {
+        globalConfiguration.addEventListener(listener);
     }
 
     public final String getIdentifierExpression() {
@@ -212,19 +211,19 @@ public class ApplicationPreferenceModel {
     }
 
     public Color getAlternatingBackgroundColor() {
-        return globalConfiguration.get(Color.class, ALTERNATING_BACKGROUND_COLOR, alternatingBackgroundColorDefault);
+        return globalConfiguration.getColor(ALTERNATING_BACKGROUND_COLOR, alternatingBackgroundColorDefault);
     }
 
     public Color getAlternatingForegroundColor() {
-        return globalConfiguration.get(Color.class, ALTERNATING_FOREGROUND_COLOR, alternatingForegroundColorDefault);
+        return globalConfiguration.getColor(ALTERNATING_FOREGROUND_COLOR, alternatingForegroundColorDefault);
     }
 
     public Color getSearchBackgroundColor() {
-        return globalConfiguration.get(Color.class, SEARCH_BACKGROUND_COLOR, RuleColorizer.searchBackground());
+        return globalConfiguration.getColor(SEARCH_BACKGROUND_COLOR, RuleColorizer.searchBackground());
     }
 
     public Color getSearchForegroundColor() {
-        return globalConfiguration.get(Color.class, SEARCH_FOREGROUND_COLOR, RuleColorizer.searchForeground());
+        return globalConfiguration.getColor(SEARCH_FOREGROUND_COLOR, RuleColorizer.searchForeground());
     }
 
     /**
@@ -288,7 +287,7 @@ public class ApplicationPreferenceModel {
     }
 
     public List<String> getDefaultColumnNames() {
-        return globalConfiguration.getList(String.class, DEFAULT_COLUMN_NAMES, defaultColumns);
+        return globalConfiguration.getList(DEFAULT_COLUMN_NAMES, defaultColumns);
     }
 
     public void setBypassSearchColors(boolean bypassSearchColors) {
