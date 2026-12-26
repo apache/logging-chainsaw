@@ -52,6 +52,7 @@ final class TextLogParser {
     private final StringBuilder message = new StringBuilder();
     private Header pending;
     private JulHeader julHeader;
+    private Instant julRecorded;
     private String julLevel;
 
     record Header(ChainsawLoggingEventBuilder builder, int bodyOffset) {}
@@ -72,21 +73,29 @@ final class TextLogParser {
     }
 
     void accept(byte[] bytes, int start, int end, List<ChainsawLoggingEvent> output) {
+        accept(bytes, start, end, output, null);
+    }
+
+    void accept(byte[] bytes, int start, int end, List<ChainsawLoggingEvent> output, Instant recorded) {
         if (layout == null || layout.paths != null) {
             int first = start;
             while (first < end && (bytes[first] == ' ' || bytes[first] == '\t' || bytes[first] == '\r')) first++;
             if (first < end && bytes[first] == '{') {
                 // JsonCursor requires one complete byte array. Reuse an assembled line when possible.
                 byte[] line = start == 0 && end == bytes.length ? bytes : Arrays.copyOfRange(bytes, start, end);
-                acceptJson(line, output);
+                acceptJson(line, output, recorded);
                 return;
             }
         }
-        accept(new String(bytes, start, end - start, StandardCharsets.UTF_8), output);
+        accept(new String(bytes, start, end - start, StandardCharsets.UTF_8), output, recorded);
     }
 
     // A header completes the previous event. Plain lines can be delivered immediately.
     void accept(String line, List<ChainsawLoggingEvent> output) {
+        accept(line, output, null);
+    }
+
+    private void accept(String line, List<ChainsawLoggingEvent> output, Instant recorded) {
         journalCursor = null;
         if (julHeader != null) {
             int colon = line.indexOf(':');
@@ -109,6 +118,7 @@ final class TextLogParser {
             if (candidate != null) {
                 finish(output);
                 julHeader = candidate;
+                julRecorded = recorded;
                 return;
             }
         }
@@ -118,11 +128,11 @@ final class TextLogParser {
         }
         if ((layout != null && layout.paths != null)
                 || (layout == null && line.stripLeading().startsWith("{"))) {
-            acceptJson(line.getBytes(StandardCharsets.UTF_8), output);
+            acceptJson(line.getBytes(StandardCharsets.UTF_8), output, recorded);
             return;
         }
 
-        Header header = layout == null ? header(line) : layout.match(line);
+        Header header = layout == null ? header(line, recorded) : layout.match(line, recorded);
         boolean throwable = JavaStackTrace.isThrowable(line);
         if (header == null
                 && pending != null
@@ -138,7 +148,7 @@ final class TextLogParser {
         finish(output);
         if (header == null) {
             var plain = new ChainsawLoggingEventBuilder()
-                    .setTimestamp(Instant.now(), TimeOrigin.RECEIVED)
+                    .setTimestamp(recorded)
                     .setLogger(source)
                     .setLevel(throwable ? Level.ERROR : Level.INFO);
             if (!throwable) {
@@ -151,13 +161,13 @@ final class TextLogParser {
         message.append(line);
     }
 
-    private void acceptJson(byte[] line, List<ChainsawLoggingEvent> output) {
+    private void acceptJson(byte[] line, List<ChainsawLoggingEvent> output, Instant recorded) {
         journalCursor = null;
         finish(output);
-        ChainsawLoggingEvent event = jsonEntry(line);
+        ChainsawLoggingEvent event = jsonEntry(line, recorded);
         if (event == null) {
             event = new ChainsawLoggingEventBuilder()
-                    .setTimestamp(Instant.now(), TimeOrigin.RECEIVED)
+                    .setTimestamp(recorded)
                     .setLogger(source)
                     .setLevel(Level.INFO)
                     .setMessage(new String(line, StandardCharsets.UTF_8))
@@ -167,8 +177,13 @@ final class TextLogParser {
     }
 
     ChainsawLoggingEvent jsonEntry(byte[] line) {
+        return jsonEntry(line, null);
+    }
+
+    private ChainsawLoggingEvent jsonEntry(byte[] line, Instant recorded) {
         try {
-            if (layout != null && layout.paths != null) return log4jEntry(JsonLogReader.read(line, layout.paths), line);
+            if (layout != null && layout.paths != null)
+                return log4jEntry(JsonLogReader.read(line, layout.paths), line, recorded);
             Map<?, ?> fields = JsonLogReader.read(line);
             if (fields.containsKey("__REALTIME_TIMESTAMP")) {
                 long micros = Long.parseLong(String.valueOf(fields.get("__REALTIME_TIMESTAMP")));
@@ -177,7 +192,7 @@ final class TextLogParser {
             boolean ecs = fields.containsKey("@timestamp")
                     || (!fields.containsKey("loggerName")
                             && (fields.containsKey("log.level") || fields.get("log") instanceof Map<?, ?>));
-            return ecs ? ecsEntry(fields, line) : log4jEntry(fields, line);
+            return ecs ? ecsEntry(fields, line, recorded) : log4jEntry(fields, line, recorded);
         } catch (RuntimeException invalid) {
             // Keep the original line when parsing or field conversion fails.
             return null;
@@ -194,7 +209,7 @@ final class TextLogParser {
         return (String) value;
     }
 
-    private static ChainsawLoggingEvent ecsEntry(Map<?, ?> fields, byte[] line) {
+    private static ChainsawLoggingEvent ecsEntry(Map<?, ?> fields, byte[] line, Instant recorded) {
         String logger = ecsField(fields, "log.logger");
         String severity = ecsField(fields, "log.level");
         String message = (String) fields.get("message");
@@ -203,7 +218,7 @@ final class TextLogParser {
         if (stack != null && !stack.isBlank()) message += "\n" + stack;
         var builder = new ChainsawLoggingEventBuilder()
                 .setTimestamp(
-                        fields.containsKey("@timestamp") ? Instant.parse((String) fields.get("@timestamp")) : null)
+                        fields.containsKey("@timestamp") ? Instant.parse((String) fields.get("@timestamp")) : recorded)
                 .setLevelFromString(severity.toUpperCase(Locale.ROOT))
                 .setLogger(logger)
                 .setThreadName(ecsField(fields, "process.thread.name"))
@@ -221,7 +236,7 @@ final class TextLogParser {
         return event;
     }
 
-    private ChainsawLoggingEvent log4jEntry(Map<?, ?> fields, byte[] line) {
+    private ChainsawLoggingEvent log4jEntry(Map<?, ?> fields, byte[] line, Instant recorded) {
         if (!(fields.get("message") instanceof String)
                 || !(fields.get("loggerName") instanceof String)
                 || !(fields.get("level") instanceof String)) return null;
@@ -237,7 +252,7 @@ final class TextLogParser {
                 && !fields.containsKey("instant")
                 && !fields.containsKey("timeMillis")
                 && fields.get("contextMap") instanceof Map<?, ?>) {
-            timestamp = null;
+            timestamp = recorded;
         } else {
             timestamp = Instant.ofEpochMilli(Long.parseLong(String.valueOf(fields.get("timeMillis"))));
         }
@@ -303,7 +318,7 @@ final class TextLogParser {
     void finish(List<ChainsawLoggingEvent> output) {
         if (julHeader != null) {
             output.add(new ChainsawLoggingEventBuilder()
-                    .setTimestamp(Instant.now(), TimeOrigin.RECEIVED)
+                    .setTimestamp(julRecorded)
                     .setLogger(source)
                     .setLevel(Level.INFO)
                     .setMessage(julHeader.line())
@@ -324,12 +339,12 @@ final class TextLogParser {
         }
     }
 
-    private Header header(String line) {
+    private Header header(String line, Instant recorded) {
         Matcher simple = SIMPLE.matcher(line);
         if (simple.lookingAt()) {
             return new Header(
                     new ChainsawLoggingEventBuilder()
-                            .setTimestamp(Instant.now(), TimeOrigin.RECEIVED)
+                            .setTimestamp(recorded)
                             .setLevelFromString(simple.group(1))
                             .setLogger(simple.group(2)),
                     simple.end());
@@ -354,9 +369,14 @@ final class TextLogParser {
             }
         }
         try {
+            String value = time.group(1);
+            // A clock alone does not identify a day or the container's time zone.
+            boolean useDocker = recorded != null && value.charAt(2) == ':';
             return new Header(
                     new ChainsawLoggingEventBuilder()
-                            .setTimestamp(timestamp(time.group(1)), timeOrigin(time.group(1)))
+                            .setTimestamp(
+                                    useDocker ? recorded : timestamp(value),
+                                    useDocker ? TimeOrigin.RECORDED : timeOrigin(value))
                             .setLevelFromString(fields.group(threadFirst ? 2 : 1))
                             .setThreadName(fields.group(threadFirst ? 1 : 2).trim())
                             .setLogger(fields.group(3)),

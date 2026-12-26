@@ -618,6 +618,7 @@ public final class TextLogSource {
         private void addLine(byte[] bytes, int start, int end) throws InterruptedException {
             if (end > start && bytes[end - 1] == '\r') end--;
             var previous = seen;
+            java.time.Instant recorded = null;
             if (dockerCommand != null) {
                 if (end - start < 31 || bytes[start + 30] != ' ') {
                     throw new IllegalArgumentException("Expected timestamped Docker output.");
@@ -626,6 +627,7 @@ public final class TextLogSource {
                 if (!DOCKER_TIME.matcher(time).matches())
                     throw new IllegalArgumentException("Invalid Docker timestamp.");
                 if (skipReplay(time)) return;
+                recorded = java.time.Instant.parse(time);
                 start += 31;
             }
             receivedLine = true;
@@ -636,7 +638,7 @@ public final class TextLogSource {
                 activeLayout = selected;
                 parser = new TextLogParser("", selected);
             }
-            parser.accept(bytes, start, end, events);
+            parser.accept(bytes, start, end, events, recorded);
             // The new header can finish the previous event while its own body is still pending.
             if (dockerCommand != null && events.size() > before) {
                 delivered = parser.hasPending() ? previous : seen;

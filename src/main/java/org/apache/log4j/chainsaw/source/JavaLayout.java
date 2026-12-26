@@ -190,7 +190,7 @@ public final class JavaLayout {
     /** Return the fields of a matched header, or null for a raw line. */
     public String preview(String line) {
         if (paths != null) return previewJson(line, this);
-        TextLogParser.Header header = match(line);
+        TextLogParser.Header header = match(line, null);
         if (header == null) return null;
         var event = header.builder().setMessage(line, header.bodyOffset()).create();
         DateTimeFormatter date =
@@ -202,10 +202,10 @@ public final class JavaLayout {
                 + "  " + event.getMessageBody();
     }
 
-    TextLogParser.Header match(String line) {
+    TextLogParser.Header match(String line, Instant recorded) {
         if (!line.startsWith(prefix)) return null;
         int offset = prefix.length();
-        var builder = new ChainsawLoggingEventBuilder();
+        var builder = new ChainsawLoggingEventBuilder().setTimestamp(recorded);
         try {
             for (Field field : fields) {
                 if (field.name.equals("message")) return new TextLogParser.Header(builder, offset);
@@ -213,9 +213,11 @@ public final class JavaLayout {
                 if (field.date != null) {
                     var parsed = field.date.parse(line, new java.text.ParsePosition(offset));
                     ZoneId zone = ZoneId.systemDefault();
-                    LocalDate day = field.option.startsWith("yyyy") ? LocalDate.from(parsed) : LocalDate.now(zone);
-                    builder.setTimestamp(
-                            day.atTime(LocalTime.from(parsed)).atZone(zone).toInstant(), TimeOrigin.LOCAL);
+                    if (recorded == null || field.option.startsWith("yyyy")) {
+                        LocalDate day = field.option.startsWith("yyyy") ? LocalDate.from(parsed) : LocalDate.now(zone);
+                        builder.setTimestamp(
+                                day.atTime(LocalTime.from(parsed)).atZone(zone).toInstant(), TimeOrigin.LOCAL);
+                    }
                     end = offset + field.option.replace("'", "").length();
                 } else if (field.name.equals("level")) {
                     int first = offset;
