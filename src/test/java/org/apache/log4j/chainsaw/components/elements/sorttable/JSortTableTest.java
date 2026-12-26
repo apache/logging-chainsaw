@@ -47,6 +47,20 @@ public class JSortTableTest {
     }
 
     @Test
+    public void selectsLastVisibleColumnWhenOptionalColumnsAreHidden() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var model = new History();
+            for (String name : new String[] {"TIMESTAMP", "LEVEL", "SERVICE", "LOGGER", "MESSAGE"})
+                model.addColumn(name);
+            model.addRow(new Object[5]);
+            var table = new JSortTable(model);
+            table.setCellSelectionEnabled(true);
+            table.changeSelection(0, 4, false, false);
+            assertEquals(4, table.getSelectedColumn());
+        });
+    }
+
+    @Test
     public void compactHeadersKeepTheirLabelsAndSortArrowVisible() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var model = new History();

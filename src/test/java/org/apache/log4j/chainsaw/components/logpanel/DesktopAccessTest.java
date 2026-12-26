@@ -34,7 +34,15 @@ public class DesktopAccessTest {
         try (var stream = ChainsawConstants.WELCOME_URL.openStream()) {
             checkLayout(new String(stream.readAllBytes(), StandardCharsets.UTF_8), "Open logs");
         }
-        checkLayout(DefaultLayoutFactory.getDefaultPatternLayout(), "Logger");
+        var layout = new org.apache.log4j.chainsaw.layout.EventDetailLayout();
+        layout.setConversionPattern(DefaultLayoutFactory.getDefaultPatternLayout());
+        var event = new org.apache.log4j.chainsaw.logevents.ChainsawLoggingEventBuilder()
+                .setLogger("shop.Checkout")
+                .setLevel(org.apache.log4j.chainsaw.logevents.Level.INFO)
+                .setTimestamp(java.time.Instant.EPOCH)
+                .setMessage("Checking order")
+                .create();
+        checkLayout(layout.format(event), "shop.Checkout");
         checkLayout(DefaultLayoutFactory.getFullPatternLayout(), "Throwable");
     }
 

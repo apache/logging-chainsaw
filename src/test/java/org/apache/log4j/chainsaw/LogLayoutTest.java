@@ -50,6 +50,9 @@ public class LogLayoutTest {
             });
             SwingUtilities.invokeAndWait(() -> {
                 var panel = ui.getCurrentLogPanel();
+                assertFalse(panel.isLogTreeVisible());
+                panel.toggleLogTreeVisible();
+                assertTrue(panel.isLogTreeVisible());
                 var sidebar = split(panel);
                 var detail = (JSplitPane) sidebar.getRightComponent();
                 // Exercise the actual split panes without asynchronous window manager resize events.

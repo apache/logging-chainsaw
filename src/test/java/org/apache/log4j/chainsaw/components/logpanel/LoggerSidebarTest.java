@@ -37,6 +37,7 @@ public class LoggerSidebarTest {
     @Rule
     public TemporaryFolder home = new TemporaryFolder();
 
+    private SettingsManager settings;
     private LogUI ui;
     private LogPanel panel;
     private LoggerNameTreePanel sidebar;
@@ -49,7 +50,8 @@ public class LoggerSidebarTest {
         var file = home.newFile("sidebar.log");
         System.setProperty("user.home", home.getRoot().getAbsolutePath());
         SwingUtilities.invokeAndWait(() -> {
-            ui = new LogUI(new SettingsManager());
+            settings = new SettingsManager();
+            ui = new LogUI(settings);
             ui.activateViewer();
             ui.openLogFile(file, false);
         });
@@ -72,6 +74,66 @@ public class LoggerSidebarTest {
         } finally {
             System.setProperty("user.home", previous);
         }
+    }
+
+    @Test
+    public void emptyColumnsWaitForMetadataAndManualChoicesWin() throws Exception {
+        var docker = TextLogSource.docker("worker", new ProcessBuilder("unused"), ignored -> {});
+        SwingUtilities.invokeAndWait(() -> ui.addSource(docker));
+        SwingUtilities.invokeAndWait(() -> {
+            ui.getTabbedPane().setSelectedIndex(ui.getTabbedPane().indexOfTab(docker.getName()));
+            panel = ui.getCurrentLogPanel();
+            panel.receiveChainsawEventBatch(List.of(event("  ", null)));
+            var table = find(panel, JTable.class, null);
+            assertFalse(panel.isLogTreeVisible());
+            assertEquals(List.of("TIMESTAMP", "LEVEL", "MESSAGE"), columns(table));
+            panel.receiveChainsawEventBatch(List.of(event("app", "orders")));
+            assertTrue(panel.isLogTreeVisible());
+            assertEquals(List.of("TIMESTAMP", "SERVICE", "LEVEL", "LOGGER", "MESSAGE"), columns(table));
+            panel.toggleLogTreeVisible();
+            panel.receiveChainsawEventBatch(List.of(event("billing", "orders")));
+            assertFalse(panel.isLogTreeVisible());
+            table.setRowSelectionInterval(0, 0);
+            panel.toggleMarker();
+            assertTrue(columns(table).contains("MARKER"));
+            assertEquals("MESSAGE", columns(table).getLast());
+        });
+    }
+
+    private static List<String> columns(JTable table) {
+        return java.util.stream.IntStream.range(0, table.getColumnCount())
+                .mapToObj(table::getColumnName)
+                .toList();
+    }
+
+    @Test
+    public void chooseColumnsAndKeepChoicesAcrossReopen() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            String name = panel.getIdentifier();
+            var model = new LogPanelPreferenceModel(settings.getTabSettings(name));
+            var prefs = new LogPanelPreferencePanel(settings, name, model);
+            var choices = prefs.new ColumnSelectorPanel();
+            var logger = find(choices, JComboBox.class, "Logger");
+            var id = find(choices, JComboBox.class, "ID");
+            assertNotNull(logger);
+            assertNotNull(id);
+            logger.setSelectedIndex(2);
+            id.setSelectedIndex(1);
+            var table = find(panel, JTable.class, null);
+            assertFalse(columns(table).contains("LOGGER"));
+            assertTrue(columns(table).contains("ID"));
+            panel.receiveChainsawEventBatch(List.of(event("new.logger", "orders")));
+            assertFalse(columns(table).contains("LOGGER"));
+            ui.closeTab(panel);
+            ui.openLogFile(new java.io.File(home.getRoot(), "sidebar.log"), false);
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            panel = ui.getCurrentLogPanel();
+            panel.receiveChainsawEventBatch(List.of(event("new.logger", "orders")));
+            var table = find(panel, JTable.class, null);
+            assertFalse(columns(table).contains("LOGGER"));
+            assertTrue(columns(table).contains("ID"));
+        });
     }
 
     @Test

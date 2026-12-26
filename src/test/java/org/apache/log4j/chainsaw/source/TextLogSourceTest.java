@@ -228,7 +228,7 @@ public class TextLogSourceTest {
         BlockingQueue<ChainsawLoggingEvent> events = new LinkedBlockingQueue<>();
         source.addChainsawEventBatchListener(events::addAll);
         start(source);
-        assertEquals("No logger", events.poll(5, SECONDS).m_logger);
+        assertEquals("", events.poll(5, SECONDS).m_logger);
     }
 
     @Test
