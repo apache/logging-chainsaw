@@ -16,20 +16,9 @@
  */
 package org.apache.log4j.chainsaw.components.tabbedpane;
 
-import com.owlike.genson.Genson;
 import java.awt.*;
-import java.io.File;
-import java.io.FileWriter;
-import java.io.IOException;
-import java.nio.file.Files;
 import javax.swing.*;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
-import org.apache.log4j.chainsaw.prefs.LoadSettingsEvent;
-import org.apache.log4j.chainsaw.prefs.SaveSettingsEvent;
-import org.apache.log4j.chainsaw.prefs.SettingsListener;
-import org.apache.log4j.chainsaw.prefs.SettingsManager;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 
 /**
  * The only reason this class is needed is because
@@ -49,9 +38,7 @@ import org.apache.logging.log4j.Logger;
  * @author Paul Smith &lt;psmith@apache.org&gt;
  * @author Scott Deboy &lt;sdeboy@apache.org&gt;
  */
-public class ChainsawTabbedPane extends JTabbedPane implements SettingsListener {
-    private static Logger logger = LogManager.getLogger(ChainsawTabbedPane.class);
-    public SavableTabSetting tabSetting;
+public class ChainsawTabbedPane extends JTabbedPane {
     public static final String WELCOME_TAB = "Start";
 
     private java.util.function.Consumer<LogPanel> closeHandler;
@@ -146,64 +133,5 @@ public class ChainsawTabbedPane extends JTabbedPane implements SettingsListener 
     public void remove(Component component) {
         super.remove(component);
         super.fireStateChanged();
-    }
-
-    /** Saves visibility of the welcome and internal log tabs. */
-    public void saveSettings(SaveSettingsEvent event) {
-        File file = new File(SettingsManager.getSettingsDirectory(), "tab-settings.json");
-
-        int count = super.getTabCount();
-        String title;
-
-        SavableTabSetting setting = new SavableTabSetting();
-        for (int i = 0; i < count; i++) {
-            title = super.getTitleAt(i);
-            switch (title) {
-                case WELCOME_TAB:
-                    setting.setWelcome(true);
-                    break;
-                case "chainsaw-log":
-                    setting.setChainsawLog(true);
-                    break;
-            }
-        }
-
-        Genson genson = new Genson();
-        String serialize = genson.serialize(setting);
-
-        try (FileWriter writer = new FileWriter(file)) {
-            writer.write(serialize);
-        } catch (Exception e) {
-            logger.error("Could not write to tab-settings.json", e);
-            try {
-                Files.deleteIfExists(file.toPath());
-            } catch (IOException ex) {
-                logger.error("Could not clean up file tab-settings.json", ex);
-            }
-        }
-    }
-
-    /** Shows both tabs by default when no settings exist. */
-    public void loadSettings(LoadSettingsEvent event) {
-        File file = new File(SettingsManager.getSettingsDirectory(), "tab-settings.json");
-        Genson genson = new Genson();
-
-        try {
-            if (file.exists()) {
-                String json = Files.readAllLines(file.toPath()).get(0);
-                tabSetting = genson.deserialize(json, SavableTabSetting.class);
-            } else {
-                tabSetting = new SavableTabSetting();
-                tabSetting.setWelcome(true);
-                tabSetting.setChainsawLog(true);
-            }
-        } catch (Exception e) {
-            logger.error("Could not read from tab-settings.json", e);
-            try {
-                Files.deleteIfExists(file.toPath());
-            } catch (IOException ex) {
-                logger.error("Could not clean up file tab-settings.json", ex);
-            }
-        }
     }
 }

@@ -52,7 +52,6 @@ import org.apache.log4j.chainsaw.layout.LayoutEditorPane;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
 import org.apache.log4j.chainsaw.logevents.ContextField;
 import org.apache.log4j.chainsaw.logevents.Level;
-import org.apache.log4j.chainsaw.prefs.Profileable;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.log4j.chainsaw.source.TextLogSource;
 import org.apache.log4j.helpers.Constants;
@@ -1903,16 +1902,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 table.scrollToRow(0);
             }
         });
-    }
-
-    /**
-     * Accessor
-     *
-     * @return namespace
-     * @see Profileable
-     */
-    public String getNamespace() {
-        return getIdentifier();
     }
 
     /**
