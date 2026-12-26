@@ -55,7 +55,12 @@ Click **OK** and restart Chainsaw. **Cancel** discards the pending theme change.
 Select **+** or press **Ctrl+T** (**⌘T** on macOS) to open a new tab.
 Choose a source to replace the picker in that tab. Press **Ctrl+W**
 (**⌘W** on macOS) to close the selected tab and stop its reader.
-When you close the last log, Chainsaw shows a fresh picker.
+Closing the last tab closes its window and stops all readers in that window.
+Use **File → New Window** or **Ctrl+N** (**⌘N** on macOS) for an independent window.
+Windows share bookmarks, SSH hosts and recent files. Each window reads its own copy of an open source.
+On macOS, use **⌘N** or click the Dock icon to reopen Chainsaw after closing all windows.
+Use **⌘Q** to quit. On Windows and Linux, closing the last window quits Chainsaw.
+Use **Ctrl+Shift+N** (**⌘⇧N** on macOS) to find the next colorized event.
 Use **Ctrl+Shift+T** (**⌘⇧T** on macOS) to toggle the logger sidebar.
 
 Select **Open file** or drop files onto the tab to follow new lines.
