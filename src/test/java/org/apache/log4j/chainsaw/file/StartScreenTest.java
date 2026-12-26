@@ -223,6 +223,18 @@ public class StartScreenTest {
             var menu = new JournalBookmarksMenu(ui);
             var review = new InvestigationPanel(ui, menu, views);
             assertTrue(ui.getSources().isEmpty());
+            var local = review.choices.getFirst().getAccessibleContext();
+            assertTrue(local.getAccessibleName().contains("checkout.log"));
+            assertNotNull(local.getAccessibleDescription());
+            assertTrue(local.getAccessibleDescription().contains("LEVEL >= WARN"));
+            assertTrue(local.getAccessibleDescription().contains("timeout"));
+            var remote = review.choices.get(1).getAccessibleContext();
+            assertTrue(remote.getAccessibleName().contains("Orders"));
+            assertTrue(remote.getAccessibleDescription().contains("will connect"));
+            assertTrue(review.open
+                    .getAccessibleContext()
+                    .getAccessibleDescription()
+                    .contains("will connect"));
             assertFalse(review.open.isEnabled());
             review.choices.get(1).doClick(0);
             assertTrue(review.open.isEnabled());
