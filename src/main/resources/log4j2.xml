@@ -24,6 +24,7 @@
     </ChainsawAppender>
   </Appenders>
   <Loggers>
+    <Logger name="org.apache.commons.beanutils" level="warn"/>
     <Root level="trace">
       <AppenderRef ref="Console"/>
       <AppenderRef ref="chainsaw"/>

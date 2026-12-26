@@ -36,6 +36,10 @@ import org.apache.logging.log4j.core.LoggerContext;
 public class ChainsawStarter {
     private static final Logger logger = LogManager.getLogger(ChainsawStarter.class);
 
+    // Older Commons Logging versions route BeanUtils through JUL instead of Log4j.
+    private static final java.util.logging.Logger BEAN_INTROSPECTOR =
+            java.util.logging.Logger.getLogger("org.apache.commons.beanutils.FluentPropertyBeanIntrospector");
+
     static void configureGraphics(String openGL, Properties settings) {
         if (Boolean.parseBoolean(openGL)) {
             settings.setProperty("sun.java2d.opengl", "true");
@@ -48,6 +52,7 @@ public class ChainsawStarter {
      * via a ChainsawAppender, and activates itself
      */
     public static void main(String[] args) {
+        if (BEAN_INTROSPECTOR.getLevel() == null) BEAN_INTROSPECTOR.setLevel(java.util.logging.Level.WARNING);
         configureGraphics(System.getenv("CHAINSAW_OPENGL"), System.getProperties());
         if (OSXIntegration.IS_OSX) {
             System.setProperty("apple.laf.useScreenMenuBar", "true");
