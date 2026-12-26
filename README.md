@@ -113,6 +113,16 @@ For Compose, you can track the project and service instead. Select a replica
 if several match. Chainsaw combines standard output and standard error for
 parsing. **Stop Reading** stops the log reader and leaves the container running.
 
+When **Follow** loses the Docker stream at the end of the log, Chainsaw
+retries the same container ID. The delay increases from 1 to 60 seconds.
+Select **File → Reconnect** to retry immediately or resume a stopped reader.
+Chainsaw uses Docker timestamps to skip lines already read in this tab.
+It removes the timestamp prefix before parsing the application log.
+
+If Docker reports an error, check the container and permissions before
+reconnecting. If the container was replaced, reopen its bookmark to find
+the new ID. A new tab starts with the configured initial tail.
+
 ## Preview a Java layout
 
 Select **File → Open with Java Layout…**. Select **Import configuration…**

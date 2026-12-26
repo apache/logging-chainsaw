@@ -136,9 +136,9 @@ public class FileMenu extends JMenu {
                 }
             }
         });
-        reconnectAction = new AbstractAction("Reconnect Journal") {
+        reconnectAction = new AbstractAction("Reconnect") {
             public void actionPerformed(ActionEvent event) {
-                logUI.reconnectJournal();
+                logUI.reconnectSource();
             }
         };
         reconnectAction.setEnabled(false);

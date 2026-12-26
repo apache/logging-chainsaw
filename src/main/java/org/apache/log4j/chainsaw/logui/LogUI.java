@@ -296,10 +296,10 @@ public class LogUI extends JFrame {
 
     public boolean canReconnect() {
         TextLogSource stream = currentStream();
-        return stream != null && stream.isJournal();
+        return stream != null && stream.canReconnect();
     }
 
-    public void reconnectJournal() {
+    public void reconnectSource() {
         TextLogSource stream = currentStream();
         if (stream != null) {
             stream.reconnect();
