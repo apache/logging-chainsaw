@@ -108,6 +108,60 @@ public class TextLogSourceTest {
     }
 
     @Test
+    public void followDetectsRegrowth() throws Exception {
+        rewriteDuringDelivery("new\nnext\n");
+        assertEquals("next", rows.poll(5, SECONDS));
+    }
+
+    @Test
+    public void followDetectsEqualSizeReplacement() throws Exception {
+        rewriteDuringDelivery("new\n");
+    }
+
+    private void rewriteDuringDelivery(String replacement) throws Exception {
+        Path file = folder.newFile("rewrite.log").toPath();
+        Files.writeString(file, "old\n");
+        var follow = new TextLogSource(file, true, status::add);
+        // Delivery blocks the reader, so truncation and regrowth happen between polls.
+        follow.addChainsawEventBatchListener(batch -> {
+            if ("old".equals(batch.getFirst().m_message)) {
+                try {
+                    Files.writeString(file, replacement);
+                    Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(1000));
+                } catch (java.io.IOException ex) {
+                    throw new java.io.UncheckedIOException(ex);
+                }
+            }
+        });
+        start(follow);
+        assertEquals("old", rows.poll(5, SECONDS));
+        assertEquals("new", rows.poll(3, SECONDS));
+    }
+
+    @Test
+    public void followWaitsForANewlineAndDiscardsOldFragmentsAcrossRotation() throws Exception {
+        Path file = folder.newFile("partial.log").toPath();
+        Files.writeString(file, "first\nunfinished");
+        start(new TextLogSource(file, true, status::add));
+        assertEquals("first", rows.poll(5, SECONDS));
+        assertNull(rows.poll(750, java.util.concurrent.TimeUnit.MILLISECONDS));
+        Files.move(file, file.resolveSibling("partial.log.1"));
+        assertNull(rows.poll(750, java.util.concurrent.TimeUnit.MILLISECONDS));
+        Files.writeString(file, "replacement\n");
+        assertEquals("replacement", rows.poll(5, SECONDS));
+    }
+
+    @Test
+    public void followKeepsLateCauseAfterPublishingAnIdleEvent() throws Exception {
+        Path file = folder.newFile("late.log").toPath();
+        Files.writeString(file, "ERROR app - failed\n");
+        start(new TextLogSource(file, true, status::add));
+        assertEquals("ERROR app - failed", rows.poll(5, SECONDS));
+        Files.writeString(file, "Caused by: java.lang.Exception: late\n", APPEND);
+        assertEquals("Caused by: java.lang.Exception: late", rows.poll(5, SECONDS));
+    }
+
+    @Test
     public void followPreservesPartialUtf8AndFollowsThePath() throws Exception {
         Path file = folder.newFile("app.log").toPath();
         Files.writeString(file, "first\npart ");
