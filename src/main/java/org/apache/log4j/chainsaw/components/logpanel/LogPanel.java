@@ -184,6 +184,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
     // only one tableCellEditor, shared by both tables
     private TableCellEditor markerCellEditor;
     private JToolBar detailToolbar;
+    private final JComboBox<LogSplitPane.Placement> placement = new JComboBox<>(LogSplitPane.Placement.values());
     private boolean searchResultsDisplayed;
     private ColorizedEventAndSearchMatchThumbnail colorizedEventAndSearchMatchThumbnail;
     private EventTimeDeltaMatchThumbnail eventTimeDeltaMatchThumbnail;
@@ -1124,7 +1125,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         lowerPanel.restoreRightWidth(logPanelPreferenceModel.detailWidth());
         lowerPanel.setPlacement(logPanelPreferenceModel.detailPlacement());
-        var placement = new JComboBox<>(LogSplitPane.Placement.values());
         placement.setSelectedItem(lowerPanel.placement());
         placement.getAccessibleContext().setAccessibleName("Details position");
         placement.setToolTipText("Auto places details on the right when the table and details have enough room");
@@ -2105,6 +2105,30 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
      */
     public boolean isDetailVisible() {
         return logPanelPreferenceModel.isDetailPaneVisible();
+    }
+
+    public Map<String, String> columnModes() {
+        var modes = new HashMap<String, String>();
+        for (String column : LogPanelPreferenceModel.COLUMN_ORDER) {
+            modes.put(column, logPanelPreferenceModel.columnMode(column).name());
+        }
+        return modes;
+    }
+
+    public void setColumnModes(Map<String, String> modes) {
+        for (String name : LogPanelPreferenceModel.COLUMN_ORDER) {
+            if (!modes.containsKey(name)) continue;
+            var mode = LogPanelPreferenceModel.ColumnMode.valueOf(modes.get(name));
+            if (mode != logPanelPreferenceModel.columnMode(name)) logPanelPreferenceModel.setColumnMode(name, mode);
+        }
+    }
+
+    public String detailsPosition() {
+        return lowerPanel.placement().name();
+    }
+
+    public void setDetailsPosition(String position) {
+        placement.setSelectedItem(LogSplitPane.Placement.valueOf(position));
     }
 
     boolean isSearchResultsVisible() {

@@ -18,10 +18,15 @@ package org.apache.log4j.chainsaw.file;
 
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Consumer;
 import javax.swing.*;
+import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
 import org.apache.log4j.chainsaw.logui.LogUI;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
+import org.apache.log4j.chainsaw.source.TextLogSource;
 
 public final class JournalBookmarksMenu extends JMenu {
     private final Path directory =
@@ -41,13 +46,13 @@ public final class JournalBookmarksMenu extends JMenu {
         docker.create();
     }
 
-    private java.util.List<BookmarkLibrary.Entry> saved = java.util.List.of();
+    private List<BookmarkLibrary.Entry> saved = List.of();
 
-    java.util.List<BookmarkLibrary.Entry> saved() {
+    List<BookmarkLibrary.Entry> saved() {
         return saved;
     }
 
-    java.util.List<RemoteHost> hosts() {
+    List<RemoteHost> hosts() {
         return library.hosts();
     }
 
@@ -150,22 +155,28 @@ public final class JournalBookmarksMenu extends JMenu {
         }
     }
 
-    private void connect(JournalBookmark bookmark) {
+    LogPanel connect(JournalBookmark bookmark) {
         try {
             if (bookmark.identity != null
-                    && (!java.nio.file.Files.isRegularFile(bookmark.identity)
-                            || !java.nio.file.Files.isReadable(bookmark.identity)))
+                    && (!Files.isRegularFile(bookmark.identity) || !Files.isReadable(bookmark.identity)))
                 throw new IllegalArgumentException("Select a readable SSH identity file.");
             var remote = new RemoteHost(bookmark.host, bookmark.identity);
-            ui.openRemoteLog(org.apache.log4j.chainsaw.source.TextLogSource.remote(
+            var source = TextLogSource.remote(
                     bookmark.name + " · SSH " + bookmark.host,
                     bookmark.command(),
                     remote::command,
                     bookmark.path == null,
-                    ui::streamStatus));
+                    ui::streamStatus);
+            source.setBookmarkName(bookmark.name);
+            return ui.openRemoteLog(source);
         } catch (IllegalArgumentException ex) {
             error(ex.getMessage());
+            return null;
         }
+    }
+
+    void openDocker(DockerBookmark bookmark, Consumer<LogPanel> opened) {
+        docker.discover(bookmark.context, bookmark, opened);
     }
 
     private void editBookmark(BookmarkLibrary.Entry original) {

@@ -46,6 +46,8 @@ public final class TextLogSource {
     private final Consumer<String> status;
     private final Function<String, ProcessBuilder> journalCommand;
     private volatile JavaLayout layout;
+    private String bookmarkName;
+
     private volatile String cursor;
     private Function<String, ProcessBuilder> dockerCommand;
     private volatile DockerPosition dockerPosition;
@@ -83,6 +85,22 @@ public final class TextLogSource {
 
     public void addChainsawEventBatchListener(ChainsawEventBatchListener listener) {
         listeners.add(listener);
+    }
+
+    public JavaLayout layout() {
+        return layout;
+    }
+
+    public Path file() {
+        return file;
+    }
+
+    public String bookmarkName() {
+        return bookmarkName;
+    }
+
+    public void setBookmarkName(String name) {
+        bookmarkName = name;
     }
 
     public String getName() {

@@ -57,6 +57,11 @@ public final class StartPanel extends JScrollPane {
         snapshot.addActionListener(files.snapshot);
         snapshot.setToolTipText("Read a file once without following new lines");
         hint.add(snapshot);
+        hint.add(new JLabel("·"));
+        var investigations = link("Open investigation…");
+        investigations.addActionListener(files.investigations);
+        investigations.setToolTipText("Review saved sources and filters offline");
+        hint.add(investigations);
         content.add(hint);
 
         var manage = link("Manage bookmarks");

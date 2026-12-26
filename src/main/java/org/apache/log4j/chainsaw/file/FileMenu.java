@@ -33,6 +33,7 @@ import org.apache.log4j.chainsaw.source.JavaLayout;
  * @author Scott Deboy &lt;sdeboy@apache.org&gt;
  */
 public class FileMenu extends JMenu {
+    final Action investigations;
     final Action snapshot;
     final Action ssh;
     final Action docker;
@@ -154,6 +155,14 @@ public class FileMenu extends JMenu {
         add(saveAction);
         addSeparator();
 
+        investigations = new AbstractAction("Open investigation…") {
+            public void actionPerformed(ActionEvent event) {
+                InvestigationPanel.browse(logUI, bookmarks);
+            }
+        };
+        add(investigations);
+        add("Save investigation…").addActionListener(e -> InvestigationPanel.save(logUI));
+        addSeparator();
         var recent = new JMenu("Recently opened");
         logUI.recentFiles().onChange(() -> buildMRUMenu(recent, logUI));
         buildMRUMenu(recent, logUI);
@@ -225,6 +234,8 @@ public class FileMenu extends JMenu {
         menu.addSeparator();
         menu.add(docker);
         menu.add(ssh);
+        menu.addSeparator();
+        menu.add(investigations);
         return menu;
     }
 

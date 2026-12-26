@@ -197,15 +197,16 @@ public class LogUI extends JFrame {
         openLogFile(file, follow, null);
     }
 
-    public void openLogFile(File file, boolean follow, JavaLayout layout) {
+    public LogPanel openLogFile(File file, boolean follow, JavaLayout layout) {
         if (!file.isFile() || !file.canRead()) {
             JOptionPane.showMessageDialog(this, "Select a readable log file.", "Open log", JOptionPane.WARNING_MESSAGE);
-            return;
+            return null;
         }
         TextLogSource source = new TextLogSource(file.toPath(), follow, this::streamStatus);
         source.setLayout(layout);
-        openTextLog(source, source.isLive() ? "Following " : "Reading ");
+        var panel = openTextLog(source, source.isLive() ? "Following " : "Reading ");
         recent.opened(file, source.isLive());
+        return panel;
     }
 
     public void streamSsh(String host, String command) {
@@ -235,9 +236,11 @@ public class LogUI extends JFrame {
         openTextLog(source, "Starting SSH for ");
     }
 
-    private void openTextLog(TextLogSource source, String action) {
+    private LogPanel openTextLog(TextLogSource source, String action) {
         for (var existing : sources) {
             if (!existing.matchesOpenSsh(source)) continue;
+            // A temporary open must not erase a bookmark chosen for this reader.
+            if (source.bookmarkName() != null) existing.setBookmarkName(source.bookmarkName());
             var panel = (LogPanel) panelMap.get(existing.getName());
             if (!panel.isDocked()) {
                 panel.showUndockedWindow();
@@ -245,7 +248,7 @@ public class LogUI extends JFrame {
                 displayPanel(existing.getName(), true);
                 tabbedPane.setSelectedComponent(panel);
             }
-            return;
+            return panel;
         }
         String base = source.getName();
         int suffix = 2;
@@ -258,7 +261,7 @@ public class LogUI extends JFrame {
                 settings.setProperty("cyclic", true);
             }
         }
-        addSource(source);
+        var opened = addSource(source);
         EventQueue.invokeLater(() -> {
             if (!sources.contains(source)) return;
             tabbedPane.setSelectedComponent(panelMap.get(source.getName()));
@@ -266,10 +269,11 @@ public class LogUI extends JFrame {
             source.start();
             chainsawToolBarAndMenus.stateChange();
         });
+        return opened;
     }
 
-    public void openRemoteLog(TextLogSource source) {
-        openTextLog(source, "Opening ");
+    public LogPanel openRemoteLog(TextLogSource source) {
+        return openTextLog(source, "Opening ");
     }
 
     public void streamStatus(String message) {
@@ -697,9 +701,15 @@ public class LogUI extends JFrame {
         return getCurrentLogPanel() != null && getCurrentLogPanel().isLogTreeVisible();
     }
 
-    public void addSource(TextLogSource input) {
+    public LogPanel addSource(TextLogSource input) {
         sources.add(input);
-        logUIPanelBuilder.buildLogPanel(false, input.getName(), input);
+        return logUIPanelBuilder.buildLogPanel(false, input.getName(), input);
+    }
+
+    public List<LogPanel> sourcePanels() {
+        return sources.stream()
+                .map(source -> (LogPanel) panelMap.get(source.getName()))
+                .toList();
     }
 
     public List<TextLogSource> getSources() {

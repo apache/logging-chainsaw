@@ -23,7 +23,9 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 import javax.swing.*;
+import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
 import org.apache.log4j.chainsaw.logui.LogUI;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 
@@ -34,6 +36,7 @@ final class DockerMenu extends JMenu {
     private final LogUI ui;
 
     private final Runnable changed;
+    private int discoveries;
 
     DockerMenu(LogUI ui, Runnable changed) {
         super("Docker");
@@ -82,7 +85,7 @@ final class DockerMenu extends JMenu {
             var selected = picker.selected();
             var source = picker.temporary();
             dialog.dispose();
-            open(source, selected);
+            ui.openRemoteLog(source.source(CLI, selected, ui::streamStatus));
         });
         picker.save.addActionListener(e -> {
             var selected = picker.selected();
@@ -102,7 +105,11 @@ final class DockerMenu extends JMenu {
     }
 
     void discover(String context, DockerBookmark saved) {
-        if (!isEnabled()) return;
+        discover(context, saved, panel -> {});
+    }
+
+    void discover(String context, DockerBookmark saved, Consumer<LogPanel> opened) {
+        discoveries++;
         setEnabled(false);
         setText("Listing containers…");
         new SwingWorker<List<DockerBookmark.Container>, Void>() {
@@ -113,8 +120,10 @@ final class DockerMenu extends JMenu {
 
             @Override
             protected void done() {
-                setText("Docker");
-                setEnabled(true);
+                if (--discoveries == 0) {
+                    setText("Docker");
+                    setEnabled(true);
+                }
                 if (!ui.isDisplayable()) return;
                 try {
                     var choices = get();
@@ -134,7 +143,7 @@ final class DockerMenu extends JMenu {
                                 selected);
                         if (selected == null) return;
                     }
-                    open(saved, selected);
+                    opened.accept(open(saved, selected));
                 } catch (ExecutionException ex) {
                     error(ex.getCause().getMessage());
                 } catch (InterruptedException ex) {
@@ -210,8 +219,10 @@ final class DockerMenu extends JMenu {
         }
     }
 
-    private void open(DockerBookmark bookmark, DockerBookmark.Container selected) {
-        ui.openRemoteLog(bookmark.source(CLI, selected, ui::streamStatus));
+    private LogPanel open(DockerBookmark bookmark, DockerBookmark.Container selected) {
+        var source = bookmark.source(CLI, selected, ui::streamStatus);
+        source.setBookmarkName(bookmark.name);
+        return ui.openRemoteLog(source);
     }
 
     private void error(String text) {

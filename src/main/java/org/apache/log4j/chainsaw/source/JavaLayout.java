@@ -36,6 +36,15 @@ public final class JavaLayout {
     private final String prefix;
     final JsonPaths paths;
     private final Dialect dialect;
+    private final String pattern;
+
+    public String pattern() {
+        return pattern;
+    }
+
+    public Dialect dialect() {
+        return dialect;
+    }
 
     private static final class Field {
         final String name;
@@ -71,6 +80,7 @@ public final class JavaLayout {
     private JavaLayout(Dialect dialect, String pattern) {
         if (pattern.length() > 1024) throw new IllegalArgumentException("Use at most 1024 characters.");
         this.dialect = dialect;
+        this.pattern = pattern;
         paths = dialect == Dialect.JSON ? JsonPaths.compile(pattern) : null;
         if (paths != null) {
             prefix = "";
