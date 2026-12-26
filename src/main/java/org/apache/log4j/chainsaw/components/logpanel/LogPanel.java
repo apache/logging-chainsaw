@@ -297,12 +297,12 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          * format changes
          */
         final JPopupMenu dateFormatChangePopup = new JPopupMenu();
-        final JRadioButtonMenuItem isoButton = new JRadioButtonMenuItem(new AbstractAction("Use ISO8601Format") {
+        final JRadioButtonMenuItem isoButton = new JRadioButtonMenuItem(new AbstractAction("Date and time") {
             public void actionPerformed(ActionEvent e) {
                 logPanelPreferenceModel.setDateFormatPattern("ISO8601");
             }
         });
-        final JRadioButtonMenuItem simpleTimeButton = new JRadioButtonMenuItem(new AbstractAction("Use simple time") {
+        final JRadioButtonMenuItem simpleTimeButton = new JRadioButtonMenuItem(new AbstractAction("Time only") {
             public void actionPerformed(ActionEvent e) {
                 logPanelPreferenceModel.setDateFormatPattern("HH:mm:ss");
             }
@@ -396,41 +396,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         });
 
         logPanelPreferenceModel.addEventListener(evt -> {
-            if (evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_TIME_ZONE)) {
-                isoButton.setSelected(logPanelPreferenceModel.isUseISO8601Format());
-                simpleTimeButton.setSelected(
-                        !logPanelPreferenceModel.isUseISO8601Format() && !logPanelPreferenceModel.isCustomDateFormat());
-
-                if (logPanelPreferenceModel.getDateFormatTimeZone() != null) {
-                    renderer.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
-                    searchRenderer.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
-                }
-
-                if (logPanelPreferenceModel.isUseISO8601Format()) {
-                    renderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    searchRenderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                } else {
-                    try {
-                        renderer.setDateFormatter(new SimpleDateFormat(logPanelPreferenceModel.getDateFormatPattern()));
-                    } catch (IllegalArgumentException iae) {
-                        logPanelPreferenceModel.setDefaultDatePatternFormat();
-                        renderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    }
-                    try {
-                        searchRenderer.setDateFormatter(
-                                new SimpleDateFormat(logPanelPreferenceModel.getDateFormatPattern()));
-                    } catch (IllegalArgumentException iae) {
-                        logPanelPreferenceModel.setDefaultDatePatternFormat();
-                        searchRenderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    }
-                }
-
-                table.tableChanged(new TableModelEvent(tableModel));
-                searchTable.tableChanged(new TableModelEvent(searchModel));
-            }
-        });
-
-        logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.CLEAR_TABLE_EXPRESSION)) {
                 String expression = evt.getNewValue().toString();
                 try {
@@ -447,37 +412,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_PATTERN)
                     || evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_TIME_ZONE)) {
 
-                isoButton.setSelected(logPanelPreferenceModel.isUseISO8601Format());
-                simpleTimeButton.setSelected(
-                        !logPanelPreferenceModel.isUseISO8601Format() && !logPanelPreferenceModel.isCustomDateFormat());
-
-                if (logPanelPreferenceModel.getDateFormatTimeZone() != null
-                        && !logPanelPreferenceModel.getDateFormatTimeZone().isEmpty()) {
-                    renderer.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
-                    searchRenderer.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
-                }
-
-                if (logPanelPreferenceModel.isUseISO8601Format()) {
-                    renderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    searchRenderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                } else {
-                    try {
-                        renderer.setDateFormatter(new SimpleDateFormat(logPanelPreferenceModel.getDateFormatPattern()));
-                    } catch (IllegalArgumentException iae) {
-                        logPanelPreferenceModel.setDefaultDatePatternFormat();
-                        renderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    }
-                    try {
-                        searchRenderer.setDateFormatter(
-                                new SimpleDateFormat(logPanelPreferenceModel.getDateFormatPattern()));
-                    } catch (IllegalArgumentException iae) {
-                        logPanelPreferenceModel.setDefaultDatePatternFormat();
-                        searchRenderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    }
-                }
-
-                table.tableChanged(new TableModelEvent(tableModel));
-                searchTable.tableChanged(new TableModelEvent(searchModel));
+                applyTimeFormat();
             }
         });
 
@@ -914,9 +849,12 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 if (e.isPopupTrigger()) {
                     TableColumnModel colModel = table.getColumnModel();
                     int index = colModel.getColumnIndexAtX(e.getX());
+                    if (index < 0) return;
                     int modelIndex = colModel.getColumn(index).getModelIndex();
 
                     if ((modelIndex + 1) == ChainsawColumns.INDEX_TIMESTAMP_COL_NAME) {
+                        isoButton.setSelected(logPanelPreferenceModel.isUseISO8601Format());
+                        simpleTimeButton.setSelected(!logPanelPreferenceModel.isUseISO8601Format());
                         dateFormatChangePopup.show(e.getComponent(), e.getX(), e.getY());
                     }
                 }
@@ -1600,6 +1538,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         loadSettings();
         loadColumnSettings();
+        applyTimeFormat();
     }
 
     private boolean closed;
@@ -2755,7 +2694,8 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                     continue;
                 }
                 if (!visible) continue;
-                var column = new TableColumn(index, widths.get(name));
+                var column = new TableColumn(
+                        index, name.equals(ChainsawConstants.TIMESTAMP_COL_NAME) ? timeColumnWidth : widths.get(name));
                 column.setHeaderValue(name);
                 if (name.equals(ChainsawConstants.LOG4J_MARKER_COL_NAME)) column.setCellEditor(markerCellEditor);
                 target.addColumn(column);
@@ -2957,8 +2897,43 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         batchListener = listener;
     }
 
+    private int timeColumnWidth = 100;
+
+    private void applyTimeFormat() {
+        String pattern = logPanelPreferenceModel.isUseISO8601Format()
+                ? Constants.ISO8601_PATTERN
+                : logPanelPreferenceModel.getDateFormatPattern();
+        SimpleDateFormat format;
+        try {
+            format = new SimpleDateFormat(pattern);
+        } catch (IllegalArgumentException invalid) {
+            format = new SimpleDateFormat(Constants.ISO8601_PATTERN);
+        }
+        for (var target : List.of(renderer, searchRenderer)) {
+            target.setDateFormatter((DateFormat) format.clone());
+            target.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
+        }
+        timeColumnWidth = Math.max(
+                100,
+                table.getFontMetrics(new Font(Font.MONOSPACED, Font.PLAIN, 12)).stringWidth(format.format(new Date()))
+                        + 16);
+        for (var target : List.of(table, searchTable)) {
+            int view = target.convertColumnIndexToView(ChainsawColumns.INDEX_TIMESTAMP_COL_NAME - 1);
+            if (view >= 0) {
+                var column = target.getColumnModel().getColumn(view);
+                column.setPreferredWidth(timeColumnWidth);
+                column.setWidth(timeColumnWidth);
+            }
+            target.repaint();
+        }
+    }
+
     public void setLogSource(TextLogSource input) {
         source = input;
+        // Old tabs persist the bundled default. Keep explicit "Time only" and custom formats.
+        if (input.isDocker() && Constants.SIMPLE_TIME_PATTERN.equals(logPanelPreferenceModel.getDateFormatPattern())) {
+            logPanelPreferenceModel.setDateFormatPattern(LogPanelPreferenceModel.ISO8601);
+        }
         sourceBar.showSource(input);
         source.addChainsawEventBatchListener(this);
     }
