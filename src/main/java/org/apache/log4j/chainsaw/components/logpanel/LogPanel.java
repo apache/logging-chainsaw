@@ -2181,6 +2181,11 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         return identifier;
     }
 
+    public void showUndockedWindow() {
+        if (undockedFrame.getState() == Frame.ICONIFIED) undockedFrame.setState(Frame.NORMAL);
+        undockedFrame.toFront();
+    }
+
     /**
      * Undocks this DockablePanel by removing the panel from the LogUI window
      * and placing it inside it's own JFrame.

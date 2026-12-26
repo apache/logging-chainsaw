@@ -232,6 +232,16 @@ public final class TextLogSource {
         return getName() + " · systemd journal" + (units.isEmpty() ? "" : " · " + String.join(", ", units));
     }
 
+    /** Compare the actual SSH arguments privately. Display names can collide or change. */
+    public boolean matchesOpenSsh(TextLogSource requested) {
+        return "SSH".equals(transport)
+                && "SSH".equals(requested.transport)
+                && (isRunning() || streamStatus.isEmpty())
+                && isJournal() == requested.isJournal()
+                && java.util.Objects.equals(layout, requested.layout)
+                && command.command().equals(requested.command.command());
+    }
+
     public boolean isDocker() {
         return "Docker".equals(transport);
     }

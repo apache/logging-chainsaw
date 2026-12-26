@@ -48,8 +48,11 @@ public class FileMenu extends JMenu {
     private final Action reconnectAction;
     private final Action saveAction;
 
-    public FileMenu(final LogUI logUI, Runnable openDockerLogs) {
+    private final JournalBookmarksMenu bookmarks;
+
+    public FileMenu(final LogUI logUI, JournalBookmarksMenu bookmarks) {
         super("File");
+        this.bookmarks = bookmarks;
         setMnemonic(KeyEvent.VK_F);
 
         loadLog4JAction = new AbstractAction("Open and Follow…", new ImageIcon(ChainsawIcons.FILE_OPEN)) {
@@ -116,7 +119,7 @@ public class FileMenu extends JMenu {
         add(ssh);
         docker = new AbstractAction("Open Docker logs…") {
             public void actionPerformed(ActionEvent e) {
-                openDockerLogs.run();
+                bookmarks.openDockerLogs();
             }
         };
         add(docker);
@@ -203,7 +206,7 @@ public class FileMenu extends JMenu {
     }
 
     private void openSshDialog(LogUI logUI, JavaLayout layout) {
-        new SshSources(layout).showDialog(logUI);
+        new SshSources(layout, bookmarks.hosts()).showDialog(logUI, bookmarks);
     }
 
     private void buildMRUMenu(JMenu menu, LogUI ui) {

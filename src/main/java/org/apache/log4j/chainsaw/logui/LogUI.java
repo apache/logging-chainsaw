@@ -235,6 +235,17 @@ public class LogUI extends JFrame {
     }
 
     private void openTextLog(TextLogSource source, String action) {
+        for (var existing : sources) {
+            if (!existing.matchesOpenSsh(source)) continue;
+            var panel = (LogPanel) panelMap.get(existing.getName());
+            if (!panel.isDocked()) {
+                panel.showUndockedWindow();
+            } else {
+                displayPanel(existing.getName(), true);
+                tabbedPane.setSelectedComponent(panel);
+            }
+            return;
+        }
         String base = source.getName();
         int suffix = 2;
         while (panelMap.containsKey(source.getName()) || tabbedPane.indexOfTab(source.getName()) >= 0) {

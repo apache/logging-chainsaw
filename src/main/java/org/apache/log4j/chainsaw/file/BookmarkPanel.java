@@ -32,6 +32,7 @@ final class BookmarkPanel extends JPanel {
     private final JPanel sidebar = new JPanel();
     private final BookmarkLibrary library;
     private final Consumer<Entry> open;
+    private final Consumer<Entry> edit;
     private final Runnable changed;
     private List<Entry> entries;
     private final TreeSet<String> folders = new TreeSet<>();
@@ -43,7 +44,13 @@ final class BookmarkPanel extends JPanel {
     private final Color muted = new Color(dark ? 0xb5bfcc : 0x516071);
 
     BookmarkPanel(BookmarkLibrary library, Consumer<Entry> open, JPopupMenu addMenu, Runnable changed) {
+        this(library, open, addMenu, changed, null);
+    }
+
+    BookmarkPanel(
+            BookmarkLibrary library, Consumer<Entry> open, JPopupMenu addMenu, Runnable changed, Consumer<Entry> edit) {
         super(new BorderLayout(18, 16));
+        this.edit = edit;
         this.library = library;
         this.open = open;
         this.changed = changed;
@@ -222,11 +229,18 @@ final class BookmarkPanel extends JPanel {
         JButton more = plain("…");
         more.setFont(more.getFont().deriveFont(Font.BOLD, 18f));
         more.getAccessibleContext().setAccessibleName("Options for " + entry.name);
-        more.setToolTipText(entry.folder.isEmpty() ? "Move or remove" : "Folder · " + entry.folder);
+        more.setToolTipText(entry.folder.isEmpty() ? "Bookmark options" : "Folder · " + entry.folder);
         more.addActionListener(e -> {
             JPopupMenu menu = new JPopupMenu();
-            menu.add("Move to folder…").addActionListener(event -> move(entry));
-            menu.getComponent(0).setEnabled(available);
+            if (entry.journal != null && edit != null) {
+                menu.add("Edit SSH bookmark…").addActionListener(event -> {
+                    edit.accept(entry);
+                    reload();
+                });
+            }
+            var move = menu.add("Move to folder…");
+            move.addActionListener(event -> move(entry));
+            move.setEnabled(available);
             menu.add("Remove bookmark…").addActionListener(event -> remove(entry));
             menu.show(more, 0, more.getHeight());
         });

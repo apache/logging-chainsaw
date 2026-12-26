@@ -111,7 +111,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
         };
         menuBar = new JMenuBar();
         bookmarks = new JournalBookmarksMenu(logui);
-        fileMenu = new FileMenu(logui, bookmarks::openDockerLogs);
+        fileMenu = new FileMenu(logui, bookmarks);
         toggleWelcomeVisibleAction = toggleWelcomeVisibleAction();
         changeModelAction = createChangeModelAction();
         findNextMarkerAction = createFindNextMarkerAction();

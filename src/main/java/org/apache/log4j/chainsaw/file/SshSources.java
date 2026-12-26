@@ -63,11 +63,18 @@ final class SshSources extends JPanel {
     private final JLabel status = new JLabel(" ");
     private final JPanel body = new JPanel(new BorderLayout(6, 6));
     private final JavaLayout layout;
-    private java.nio.file.Path key;
+    java.nio.file.Path key;
+    final JComboBox<String> savedHosts = new JComboBox<>();
+    final JButton save = new JButton("Save bookmark…");
+    private final JLabel identity = new JLabel("SSH defaults");
     private List<?> results = List.of();
     private SwingWorker<List<?>, Void> worker;
 
     SshSources(JavaLayout layout) {
+        this(layout, List.of());
+    }
+
+    SshSources(JavaLayout layout, List<RemoteHost> hosts) {
         super(new BorderLayout(10, 12));
         this.layout = layout;
         setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
@@ -77,7 +84,23 @@ final class SshSources extends JPanel {
         }
         var header = new JPanel(new GridLayout(0, 1, 0, 6));
         header.add(row("SSH host or alias", host));
-        var identity = new JLabel("SSH defaults");
+        if (!hosts.isEmpty()) {
+            savedHosts.addItem("Select a saved host…");
+            for (var remote : hosts)
+                savedHosts.addItem(remote.host() + " · "
+                        + (remote.identity() == null
+                                ? "SSH defaults"
+                                : remote.identity().toString()));
+            header.add(row("Saved hosts", savedHosts));
+            savedHosts.addActionListener(e -> {
+                int index = savedHosts.getSelectedIndex();
+                if (index <= 0) return;
+                var remote = hosts.get(index - 1);
+                savedHosts.setSelectedIndex(0);
+                host.setText(remote.host());
+                setKey(remote.identity());
+            });
+        }
         identity.putClientProperty("html.disable", Boolean.TRUE);
         host.putClientProperty("JTextField.placeholderText", "user@host or SSH alias");
         path.putClientProperty("JTextField.placeholderText", "/var/log/application.log");
@@ -90,16 +113,10 @@ final class SshSources extends JPanel {
         choose.addActionListener(e -> {
             var chooser = new JFileChooser();
             if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-                key = chooser.getSelectedFile().toPath();
-                identity.setText(key.getFileName().toString());
-                reset();
+                setKey(chooser.getSelectedFile().toPath());
             }
         });
-        clear.addActionListener(e -> {
-            key = null;
-            identity.setText("SSH defaults");
-            reset();
-        });
+        clear.addActionListener(e -> setKey(null));
         header.add(row("Identity", keys));
         var source = row("Source", mode);
         source.add(connect, BorderLayout.EAST);
@@ -112,6 +129,7 @@ final class SshSources extends JPanel {
         var cancel = new JButton("Cancel");
         cancel.addActionListener(e -> SwingUtilities.getWindowAncestor(this).dispose());
         buttons.add(cancel);
+        buttons.add(save);
         buttons.add(follow);
         bottom.add(buttons);
         add(bottom, BorderLayout.SOUTH);
@@ -121,7 +139,7 @@ final class SshSources extends JPanel {
         items.addListSelectionListener(e -> updateFollow());
         mode.addActionListener(e -> reset());
         connect.addActionListener(e -> discover());
-        onEdit(host, this::reset);
+        onEdit(host, () -> setKey(null));
         onEdit(search, this::filter);
         onEdit(path, this::updateFollow);
         onEdit(command, this::updateFollow);
@@ -169,9 +187,17 @@ final class SshSources extends JPanel {
         super.removeNotify();
     }
 
+    private void setKey(java.nio.file.Path path) {
+        key = path;
+        identity.setText(path == null ? "SSH defaults" : path.getFileName().toString());
+        identity.setToolTipText(path == null ? null : path.toString());
+        reset();
+    }
+
     private void reset() {
         cancelDiscovery();
         var type = selected();
+        save.setVisible(layout == null && (type == Mode.SYSTEM || type == Mode.USER || type == Mode.FILE));
         body.removeAll();
         search.setText("");
         showItems(List.of());
@@ -194,7 +220,7 @@ final class SshSources extends JPanel {
         updateFollow();
         var window = SwingUtilities.getWindowAncestor(this);
         if (window instanceof JDialog && window.isShowing()) {
-            window.setSize(window.getWidth(), type.discover() ? 470 : 300);
+            window.setSize(window.getWidth(), type.discover() ? 520 : 350);
         }
         revalidate();
         repaint();
@@ -209,6 +235,7 @@ final class SshSources extends JPanel {
                     case SYSTEM, USER, DOCKER -> items.getSelectedIndex() >= 0;
                     default -> true;
                 });
+        save.setEnabled(follow.isEnabled());
     }
 
     private RemoteHost remote() {
@@ -268,13 +295,37 @@ final class SshSources extends JPanel {
         updateFollow();
     }
 
-    void showDialog(LogUI ui) {
+    void showDialog(LogUI ui, JournalBookmarksMenu bookmarks) {
         var dialog = new JDialog(ui, "Stream over SSH", true);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         dialog.setContentPane(this);
         dialog.getRootPane()
                 .registerKeyboardAction(
                         e -> dialog.dispose(), KeyStroke.getKeyStroke("ESCAPE"), WHEN_IN_FOCUSED_WINDOW);
+        save.addActionListener(e -> {
+            try {
+                var endpoint = remote();
+                var name = JOptionPane.showInputDialog(this, "Bookmark name");
+                if (name == null) return;
+                String keyPath = key == null ? "" : key.toString();
+                String target = selected() == Mode.FILE
+                        ? path.getText()
+                        : items.getSelectedValue().toString();
+                var bookmark =
+                        switch (selected()) {
+                            case FILE -> JournalBookmark.file(name.strip(), endpoint.host(), target, keyPath);
+                            case USER -> JournalBookmark.userService(name.strip(), endpoint.host(), target, keyPath);
+                            case SYSTEM -> new JournalBookmark(name.strip(), endpoint.host(), target, keyPath, false);
+                            default -> throw new IllegalStateException();
+                        };
+                bookmarks.save(bookmark);
+                status.setText("Saved " + bookmark.name + ". Select Follow to open it.");
+            } catch (java.nio.file.FileAlreadyExistsException ex) {
+                status.setText("Choose a different bookmark name.");
+            } catch (IllegalArgumentException | java.io.IOException ex) {
+                status.setText(ex.getMessage());
+            }
+        });
         follow.addActionListener(e -> {
             try {
                 ui.openRemoteLog(source(ui));
@@ -284,7 +335,7 @@ final class SshSources extends JPanel {
             }
         });
         dialog.pack();
-        dialog.setSize(Math.max(620, dialog.getWidth()), selected().discover() ? 470 : 300);
+        dialog.setSize(Math.max(620, dialog.getWidth()), selected().discover() ? 520 : 350);
         dialog.setLocationRelativeTo(ui);
         dialog.setVisible(true);
     }

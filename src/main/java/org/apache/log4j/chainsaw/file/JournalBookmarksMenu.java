@@ -47,6 +47,15 @@ public final class JournalBookmarksMenu extends JMenu {
         return saved;
     }
 
+    java.util.List<RemoteHost> hosts() {
+        return library.hosts();
+    }
+
+    void save(JournalBookmark bookmark) throws IOException {
+        bookmark.save(directory);
+        refresh();
+    }
+
     private void refresh() {
         removeAll();
         var browse = add("Open bookmarks…");
@@ -68,7 +77,7 @@ public final class JournalBookmarksMenu extends JMenu {
         }
         if (getItemCount() > 2) addSeparator();
         add("Add file…").addActionListener(event -> addFile());
-        add("Add SSH journal…").addActionListener(event -> createBookmark());
+        add("Add SSH journal…").addActionListener(event -> editBookmark(null));
         docker.refresh();
         add(docker);
     }
@@ -90,13 +99,14 @@ public final class JournalBookmarksMenu extends JMenu {
                     open(entry);
                 },
                 menu,
-                this::refresh);
+                this::refresh,
+                this::editBookmark);
         menu.add("Local file…").addActionListener(e -> {
             addFile();
             panel.reload();
         });
         menu.add("SSH journal…").addActionListener(e -> {
-            createBookmark();
+            editBookmark(null);
             panel.reload();
         });
         menu.add("Docker container…").addActionListener(e -> {
@@ -142,23 +152,41 @@ public final class JournalBookmarksMenu extends JMenu {
 
     private void connect(JournalBookmark bookmark) {
         try {
-            ui.streamSsh(
-                    bookmark.host,
+            if (bookmark.identity != null
+                    && (!java.nio.file.Files.isRegularFile(bookmark.identity)
+                            || !java.nio.file.Files.isReadable(bookmark.identity)))
+                throw new IllegalArgumentException("Select a readable SSH identity file.");
+            var remote = new RemoteHost(bookmark.host, bookmark.identity);
+            ui.openRemoteLog(org.apache.log4j.chainsaw.source.TextLogSource.remote(
+                    bookmark.name + " · SSH " + bookmark.host,
                     bookmark.command(),
-                    bookmark.identity == null ? null : bookmark.identity.toFile(),
-                    bookmark.name);
+                    remote::command,
+                    bookmark.path == null,
+                    ui::streamStatus));
         } catch (IllegalArgumentException ex) {
             error(ex.getMessage());
         }
     }
 
-    private void createBookmark() {
+    private void editBookmark(BookmarkLibrary.Entry original) {
         JTextField name = new JTextField(32);
         JTextField host = new JTextField();
         JTextField units = new JTextField();
         JCheckBox sudo = new JCheckBox("Use sudo -n for journalctl");
         JTextField identity = new JTextField();
         identity.setEditable(false);
+        var savedBookmark = original == null ? null : original.journal;
+        boolean file = savedBookmark != null && savedBookmark.path != null;
+        boolean user = savedBookmark != null && savedBookmark.user;
+        if (savedBookmark != null) {
+            name.setText(savedBookmark.name);
+            name.setEditable(false);
+            host.setText(savedBookmark.host);
+            units.setText(file ? savedBookmark.path : savedBookmark.units);
+            identity.setText(savedBookmark.identity == null ? "" : savedBookmark.identity.toString());
+            sudo.setSelected(savedBookmark.sudo);
+            sudo.setVisible(!file && !user);
+        }
         JButton browse = new JButton("Choose identity file…");
         browse.addActionListener(event -> {
             JFileChooser chooser = new JFileChooser();
@@ -176,25 +204,35 @@ public final class JournalBookmarksMenu extends JMenu {
             name,
             "SSH host or alias",
             host,
-            "Systemd units separated by commas",
+            file ? "Absolute log file path" : user ? "User service" : "Systemd units separated by commas",
             units,
             sudo,
             "Optional identity file · only the path is saved locally",
             identity,
             buttons,
-            "Select the saved bookmark to follow the journal."
+            original == null
+                    ? "Select the saved bookmark to follow the journal."
+                    : "Changes apply the next time you open this bookmark."
         };
         while (JOptionPane.showConfirmDialog(
-                        ui, fields, "Add SSH journal", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+                        ui,
+                        fields,
+                        original == null ? "Add SSH journal" : "Edit SSH bookmark",
+                        JOptionPane.OK_CANCEL_OPTION,
+                        JOptionPane.PLAIN_MESSAGE)
                 == JOptionPane.OK_OPTION) {
             try {
-                new JournalBookmark(
-                                name.getText().trim(),
-                                host.getText().trim(),
-                                units.getText(),
-                                identity.getText(),
-                                sudo.isSelected())
-                        .save(directory);
+                var title = name.getText().strip();
+                var endpoint = host.getText().strip();
+                var key = identity.getText();
+                var target = units.getText();
+                var bookmark = file
+                        ? JournalBookmark.file(title, endpoint, target, key)
+                        : user
+                                ? JournalBookmark.userService(title, endpoint, target.strip(), key)
+                                : new JournalBookmark(title, endpoint, target, key, sudo.isSelected());
+                if (original == null) bookmark.save(directory);
+                else library.editSsh(original, bookmark);
                 refresh();
                 return;
             } catch (FileAlreadyExistsException ex) {

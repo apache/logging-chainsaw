@@ -31,15 +31,35 @@ final class JournalBookmark {
     final String units;
     final Path identity;
     final boolean sudo;
+    final String path;
+    final boolean user;
 
     JournalBookmark(String name, String host, String units, String identity, boolean sudo) {
+        this(name, host, units, identity, sudo, null, false);
+    }
+
+    static JournalBookmark file(String name, String host, String path, String identity) {
+        return new JournalBookmark(name, host, "", identity, false, path, false);
+    }
+
+    static JournalBookmark userService(String name, String host, String unit, String identity) {
+        return new JournalBookmark(name, host, unit, identity, false, null, true);
+    }
+
+    private JournalBookmark(
+            String name, String host, String units, String identity, boolean sudo, String path, boolean user) {
         validateName(name);
         TextLogSource.validateSshHost(host);
-        String[] names = units.trim().split("[, ]+");
-        for (String unit : names) {
-            if (!unit.matches("[a-zA-Z0-9_][a-zA-Z0-9_.@-]*")) {
-                throw new IllegalArgumentException("Enter systemd unit names separated by commas or spaces.");
-            }
+        this.path = path;
+        this.user = user;
+        if (path != null) {
+            RemoteHost.tail(path);
+            this.units = "";
+        } else if (user) {
+            RemoteHost.journal(true, units);
+            this.units = units;
+        } else {
+            this.units = validatedUnits(units);
         }
         this.identity = identity.isEmpty() ? null : Path.of(identity);
         if (this.identity != null
@@ -48,7 +68,6 @@ final class JournalBookmark {
         }
         this.name = name;
         this.host = host;
-        this.units = String.join(" ", names);
         this.sudo = sudo;
     }
 
@@ -60,17 +79,41 @@ final class JournalBookmark {
     }
 
     String command() {
+        if (path != null) return RemoteHost.tail(path);
+        if (user) return RemoteHost.journal(true, units);
+        return systemCommand(units, sudo);
+    }
+
+    private static String validatedUnits(String units) {
+        String[] names = units.trim().split("[, ]+");
+        for (String unit : names) {
+            if (!unit.matches("[a-zA-Z0-9_][a-zA-Z0-9_.@-]*")) {
+                throw new IllegalArgumentException("Enter systemd unit names separated by commas or spaces.");
+            }
+        }
+        return String.join(" ", names);
+    }
+
+    static String systemCommand(String units, boolean sudo) {
         return (sudo ? "sudo -n " : "") + "journalctl --no-pager -f -n 100 -o json"
-                + " --output-fields=MESSAGE,PRIORITY,UNIT,_SYSTEMD_UNIT -u " + units.replace(" ", " -u ");
+                + " --output-fields=MESSAGE,PRIORITY,UNIT,_SYSTEMD_UNIT -u "
+                + validatedUnits(units).replace(" ", " -u ");
+    }
+
+    void writeFields(Properties fields) {
+        if (path == null) fields.remove("path");
+        else fields.setProperty("path", path);
+        fields.setProperty("userService", Boolean.toString(user));
+        fields.setProperty("host", host);
+        fields.setProperty("units", units);
+        fields.setProperty("identity", identity == null ? "" : identity.toString());
+        fields.setProperty("sudo", Boolean.toString(sudo));
     }
 
     void save(Path directory) throws IOException {
         Files.createDirectories(directory);
         Properties fields = new Properties();
-        fields.setProperty("host", host);
-        fields.setProperty("units", units);
-        fields.setProperty("identity", identity == null ? "" : identity.toString());
-        fields.setProperty("sudo", Boolean.toString(sudo));
+        writeFields(fields);
         try (OutputStream out =
                 Files.newOutputStream(directory.resolve(name + ".properties"), StandardOpenOption.CREATE_NEW)) {
             fields.store(out, "Chainsaw journal");
@@ -83,6 +126,18 @@ final class JournalBookmark {
         try (InputStream in = Files.newInputStream(directory.resolve(name + ".properties"))) {
             fields.load(in);
         }
+        if (fields.containsKey("path"))
+            return file(
+                    name,
+                    fields.getProperty("host", ""),
+                    fields.getProperty("path"),
+                    fields.getProperty("identity", ""));
+        if (Boolean.parseBoolean(fields.getProperty("userService")))
+            return userService(
+                    name,
+                    fields.getProperty("host", ""),
+                    fields.getProperty("units", ""),
+                    fields.getProperty("identity", ""));
         return new JournalBookmark(
                 name,
                 fields.getProperty("host", ""),

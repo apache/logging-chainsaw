@@ -66,7 +66,8 @@ final class BookmarkLibrary {
             if (directory.equals("journals")) {
                 journal = JournalBookmark.load(parent, name);
                 type = "SSH";
-                target = journal.host + " · " + journal.units;
+                target = journal.host + " · "
+                        + (journal.path != null ? journal.path : (journal.user ? "User · " : "") + journal.units);
             } else if (directory.equals("docker")) {
                 docker = DockerBookmark.load(parent, name);
                 type = "Docker";
@@ -124,10 +125,30 @@ final class BookmarkLibrary {
         }
     }
 
+    List<RemoteHost> hosts() {
+        return entries().stream()
+                .filter(e -> e.journal != null)
+                .map(e -> new RemoteHost(e.journal.host, e.journal.identity))
+                .distinct()
+                .toList();
+    }
+
+    void editSsh(Entry entry, JournalBookmark updated) throws IOException {
+        if (entry.journal == null || !entry.name.equals(updated.name))
+            throw new IllegalArgumentException("Select the original SSH bookmark.");
+        var fields = read(entry.record);
+        updated.writeFields(fields);
+        replace(entry, fields);
+    }
+
     void update(Entry entry, String folder, boolean favourite) throws IOException {
         var fields = read(entry.record);
         fields.setProperty("folder", folder.strip());
         fields.setProperty("favourite", Boolean.toString(favourite));
+        replace(entry, fields);
+    }
+
+    private void replace(Entry entry, Properties fields) throws IOException {
         Path temp = Files.createTempFile(entry.record.getParent(), "bookmark", ".tmp");
         try {
             try (var out = Files.newOutputStream(temp)) {

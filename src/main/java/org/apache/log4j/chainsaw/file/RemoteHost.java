@@ -58,6 +58,7 @@ record RemoteHost(String host, Path identity) {
 
     static String journal(boolean user, String unit) {
         if (!UNIT.matcher(unit).matches()) throw new IllegalArgumentException("Select a running service.");
+        if (!user && unit.matches("[a-zA-Z0-9_][a-zA-Z0-9_.@-]*")) return JournalBookmark.systemCommand(unit, false);
         return "journalctl " + (user ? "--user " : "") + "-u " + quote(unit) + " -n 100 -f -o json --no-pager";
     }
 
