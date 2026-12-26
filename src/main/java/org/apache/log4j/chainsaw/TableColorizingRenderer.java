@@ -149,7 +149,7 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
 
         multiLineTextPane.setEditable(false);
         Font tableFont = UIManager.getFont("Table.font");
-        logFont = new Font(Font.MONOSPACED, Font.PLAIN, tableFont == null ? 13 : tableFont.getSize());
+        logFont = new Font(Font.MONOSPACED, Font.PLAIN, tableFont == null ? 13 : Math.max(13, tableFont.getSize()));
         timeFont = logFont.deriveFont(12f);
         if (tableFont != null) {
             singleLineTextPane.setFont(UIManager.getLookAndFeel() instanceof FlatLaf ? logFont : tableFont);
@@ -204,6 +204,7 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
         boolean flat = UIManager.getLookAndFeel() instanceof FlatLaf;
         if (flat
                 && (colIndex == ChainsawColumns.INDEX_TIMESTAMP_COL_NAME
+                        || colIndex == ChainsawColumns.INDEX_LOGGER_COL_NAME
                         || colIndex == ChainsawColumns.INDEX_MESSAGE_COL_NAME)) {
             label.setFont(colIndex == ChainsawColumns.INDEX_TIMESTAMP_COL_NAME ? timeFont : logFont);
         }

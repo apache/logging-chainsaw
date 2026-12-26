@@ -22,7 +22,6 @@ import java.security.CodeSource;
 import java.security.PermissionCollection;
 import java.security.Permissions;
 import java.security.Policy;
-import java.util.Locale;
 import java.util.Properties;
 import javax.swing.*;
 import org.apache.commons.configuration2.AbstractConfiguration;
@@ -60,30 +59,13 @@ public class ChainsawStarter {
         EventQueue.invokeLater(() -> {
             String lookAndFeelClassName = configuration.getString("lookAndFeelClassName");
             if (lookAndFeelClassName == null || lookAndFeelClassName.trim().isEmpty()) {
-                String osName = System.getProperty("os.name");
-                if (osName.toLowerCase(Locale.ENGLISH).startsWith("mac")) {
-                    // no need to assign look and feel
-                } else if (osName.toLowerCase(Locale.ENGLISH).startsWith("windows")) {
-                    lookAndFeelClassName = "com.sun.java.swing.plaf.windows.WindowsLookAndFeel";
-                    configuration.setProperty("lookAndFeelClassName", lookAndFeelClassName);
-                } else if (osName.toLowerCase(Locale.ENGLISH).startsWith("linux")) {
-                    lookAndFeelClassName = "com.sun.java.swing.plaf.gtk.GTKLookAndFeel";
-                    configuration.setProperty("lookAndFeelClassName", lookAndFeelClassName);
-                }
+                lookAndFeelClassName = com.formdev.flatlaf.FlatLightLaf.class.getName();
             }
 
-            if (lookAndFeelClassName != null && !(lookAndFeelClassName.trim().isEmpty())) {
-                try {
-                    UIManager.setLookAndFeel(lookAndFeelClassName);
-                } catch (Exception ex) {
-                    logger.error(ex);
-                }
-            } else {
-                try {
-                    UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-                } catch (Exception ex) {
-                    logger.error(ex);
-                }
+            try {
+                UIManager.setLookAndFeel(lookAndFeelClassName);
+            } catch (Exception ex) {
+                logger.error(ex);
             }
             createChainsawGUI(settingsManager);
         });
