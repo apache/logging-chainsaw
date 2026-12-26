@@ -82,6 +82,7 @@ public final class JournalBookmarksMenu extends JMenu {
         }
         if (getItemCount() > 2) addSeparator();
         add("Add file…").addActionListener(event -> addFile());
+        add("Add SSH host…").addActionListener(event -> new SshSources(null, hosts()).showDialog(ui, this));
         add("Add SSH journal…").addActionListener(event -> editBookmark(null));
         docker.refresh();
         add(docker);
@@ -109,6 +110,10 @@ public final class JournalBookmarksMenu extends JMenu {
         menu.add("Local file…").addActionListener(e -> {
             addFile();
             panel.reload();
+        });
+        menu.add("SSH host…").addActionListener(e -> {
+            dialog.dispose();
+            new SshSources(null, hosts()).showDialog(ui, this);
         });
         menu.add("SSH journal…").addActionListener(e -> {
             editBookmark(null);
@@ -179,6 +184,33 @@ public final class JournalBookmarksMenu extends JMenu {
         docker.discover(bookmark.context, bookmark, opened);
     }
 
+    static JComboBox<String> hostPicker(java.util.Map<String, RemoteHost> hosts, JTextField host, JTextField identity) {
+        var picker = new JComboBox<String>();
+        picker.addItem("Select a saved host…");
+        hosts.keySet().forEach(picker::addItem);
+        picker.getAccessibleContext().setAccessibleName("Saved hosts");
+        boolean[] selecting = {false};
+        SshSources.onEdit(host, () -> {
+            if (!selecting[0]) {
+                picker.setSelectedIndex(0);
+                identity.setText("");
+            }
+        });
+        picker.addActionListener(event -> {
+            if (picker.getSelectedIndex() <= 0) return;
+            var remote = hosts.get(picker.getSelectedItem());
+            selecting[0] = true;
+            try {
+                host.setText(remote.host());
+                identity.setText(
+                        remote.identity() == null ? "" : remote.identity().toString());
+            } finally {
+                selecting[0] = false;
+            }
+        });
+        return picker;
+    }
+
     private void editBookmark(BookmarkLibrary.Entry original) {
         JTextField name = new JTextField(32);
         JTextField host = new JTextField();
@@ -210,12 +242,15 @@ public final class JournalBookmarksMenu extends JMenu {
         JPanel buttons = new JPanel();
         buttons.add(browse);
         buttons.add(clear);
+        var profiles = hostPicker(new SshHostStore(directory.getParent()).load(), host, identity);
+        profiles.setVisible(profiles.getItemCount() > 1);
         Object[] fields = {
             "Bookmark name",
             name,
+            profiles,
             "SSH host or alias",
             host,
-            file ? "Absolute log file path" : user ? "User service" : "Systemd units separated by commas",
+            file ? "Absolute log file path" : user ? "User service" : "Systemd units, e.g. ssh.service, docker.service",
             units,
             sudo,
             "Optional identity file · only the path is saved locally",
