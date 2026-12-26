@@ -113,6 +113,18 @@ settings. Entries labelled **Bookmark** come from those bookmarks.
 - **Custom command** runs the command you enter on the remote host. Use
   trusted commands only. Keep passwords out of the command.
 
+## Read container output
+
+Chainsaw recognises Compose prefixes such as `api-1 | ` in files and streams.
+The **Service** column shows the prefix name. A change of service starts
+a separate event. Chainsaw removes ANSI colours before parsing each line.
+Select **Original** to see the input with its prefix and colour codes.
+
+For logfmt, include a recognised `level` and a `msg` or `message` field.
+For example, `time="2025-01-02T03:04:05Z" level=warn msg="scan paused" count=42`
+shows **WARN** and **scan paused**. The context retains `count`.
+Docker recording time supplies the date when the record has no timestamp.
+
 ## Open Docker logs
 
 Make sure Chainsaw can find the Docker CLI on its PATH. Select **File →
