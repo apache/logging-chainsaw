@@ -80,10 +80,11 @@ public class ChainsawTabbedPane extends JTabbedPane implements SettingsListener 
         if (!(component instanceof LogPanel panel) || closeHandler == null) return;
         var header = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 3, 0));
         header.setOpaque(false);
+        header.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 4));
         var label = new JLabel(title, icon, JLabel.LEADING);
         header.add(label);
         var close = new JButton("×");
-        close.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 4));
+        close.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
         close.setContentAreaFilled(false);
         close.setToolTipText("Close " + title);
         close.getAccessibleContext().setAccessibleName(close.getToolTipText());

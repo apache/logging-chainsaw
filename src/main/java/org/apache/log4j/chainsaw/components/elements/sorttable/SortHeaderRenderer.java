@@ -73,6 +73,29 @@ public class SortHeaderRenderer extends DefaultTableCellRenderer {
         setText(name);
         setBorder(UIManager.getBorder("TableHeader.cellBorder"));
 
+        if (UIManager.getLookAndFeel() instanceof com.formdev.flatlaf.FlatLaf) {
+            boolean dark = com.formdev.flatlaf.FlatLaf.isLafDark();
+            setBackground(new Color(dark ? 0x252D39 : 0xF4F6F9));
+            setForeground(new Color(dark ? 0xC5D3E5 : 0x51617B));
+            setFont(getFont().deriveFont(Font.BOLD));
+            setHorizontalAlignment(LEADING);
+            setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(dark ? 0x404C5C : 0xDCE1EA)),
+                    BorderFactory.createEmptyBorder(7, 6, 7, 4)));
+            setText(
+                    switch (name) {
+                        case "TIMESTAMP" -> "Time";
+                        case "SERVICE" -> "Service";
+                        case "LOGGER" -> "Logger";
+                        case "MESSAGE" -> "Message";
+                        case "LEVEL" -> "Level";
+                        case "MARKER" -> "Marker";
+                        case "THREAD" -> "Thread";
+                        case "THROWABLE" -> "Exception";
+                        default -> name;
+                    });
+        }
+
         boolean compact = ChainsawConstants.LOG4J_MARKER_COL_NAME.equalsIgnoreCase(name)
                 && table != null
                 && col >= 0
@@ -80,7 +103,7 @@ public class SortHeaderRenderer extends DefaultTableCellRenderer {
                 && table.getColumnModel().getColumn(col).getWidth() < getPreferredSize().width;
         if (compact) setText("M");
         setToolTipText(compact ? name : null);
-        getAccessibleContext().setAccessibleName(compact ? name : null);
+        getAccessibleContext().setAccessibleName(name);
 
         return this;
     }

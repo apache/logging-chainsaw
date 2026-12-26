@@ -45,7 +45,7 @@ public enum ToolbarIcon implements Icon {
 
     public void install(AbstractButton button) {
         button.setHideActionText(true);
-        button.setMargin(new Insets(4, 5, 4, 5));
+        button.setMargin(new Insets(6, 9, 6, 9));
         if (button instanceof JButton && UIManager.getLookAndFeel().getID().equals("Aqua")) {
             button.setBorderPainted(false);
         }
