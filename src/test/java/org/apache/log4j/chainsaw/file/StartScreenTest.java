@@ -20,9 +20,18 @@ import static org.junit.Assert.*;
 
 import java.awt.*;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import javax.swing.*;
 import org.apache.log4j.chainsaw.logui.LogUI;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
+import org.apache.log4j.chainsaw.source.JavaLayout;
+import org.apache.log4j.chainsaw.source.TextLogSource;
+import org.apache.log4j.rule.ColorRule;
+import org.apache.log4j.rule.ExpressionRule;
 import org.junit.*;
 import org.junit.rules.TemporaryFolder;
 
@@ -114,7 +123,9 @@ public class StartScreenTest {
             var tabs = ui.getTabbedPane();
             assertEquals("Start", tabs.getTitleAt(0));
             var start = (Container) tabs.getComponentAt(0);
-            for (String name : new String[] {"Open file", "Docker", "SSH", "Open snapshot", "Saved checkout"}) {
+            for (String name :
+                    new String[] {"Open file", "Docker", "SSH", "Open snapshot", "Saved checkout", "Open investigation…"
+                    }) {
                 var button = find(start, name);
                 assertNotNull(name, button);
                 assertTrue(button.isFocusable());
@@ -190,5 +201,162 @@ public class StartScreenTest {
             }
         }
         return null;
+    }
+
+    @Test
+    public void reviewStartsNothingUntilIChooseTheLocalFile() throws Exception {
+        var root = SettingsManager.getSettingsDirectory().toPath();
+        new JournalBookmark("Orders", "staging", "api.service", "", false).save(root.resolve("journals"));
+        var file = new File(home.getRoot(), "checkout.log");
+        SwingUtilities.invokeAndWait(() -> ui.openLogFile(file, false));
+        SwingUtilities.invokeAndWait(() -> {
+            var panel = ui.getCurrentLogPanel();
+            panel.setRefineFocusText("LEVEL >= WARN");
+            panel.setFindText("MSG ~= 'timeout'");
+            panel.setDetailsPosition("RIGHT");
+            panel.getCurrentRuleColorizer().setRules(List.of());
+            var views = new ArrayList<>(InvestigationPanel.capture(ui));
+            assertEquals(1, views.size());
+            views.add(new Investigation.View(
+                    Investigation.Kind.SSH, "Orders", true, "", "", false, true, "AUTO", "", "", List.of(), Map.of()));
+            ui.closeTab(panel);
+            var menu = new JournalBookmarksMenu(ui);
+            var review = new InvestigationPanel(ui, menu, views);
+            assertTrue(ui.getSources().isEmpty());
+            assertFalse(review.open.isEnabled());
+            review.choices.get(1).doClick(0);
+            assertTrue(review.open.isEnabled());
+            review.cancel.doClick(0);
+            assertTrue(ui.getSources().isEmpty());
+            review = new InvestigationPanel(ui, menu, views);
+            review.choices.getFirst().doClick(0);
+            review.open.doClick(0);
+            assertEquals(1, ui.getSources().size());
+            assertFalse(ui.getSources().getFirst().isLive());
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            var panel = ui.getCurrentLogPanel();
+            assertEquals("LEVEL >= WARN", panel.getRefineFocusText());
+            assertEquals("MSG ~= 'timeout'", panel.getFindText());
+            assertEquals("RIGHT", panel.detailsPosition());
+            assertTrue(panel.getCurrentRuleColorizer().getRules().isEmpty());
+        });
+    }
+
+    @Test
+    public void fileMenuOffersNamedInvestigations() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var menu = ui.getJMenuBar().getMenu(0).getPopupMenu();
+            assertNotNull(find(menu, "Save investigation…"));
+            assertNotNull(find(menu, "Open investigation…"));
+        });
+    }
+
+    @Test
+    public void preservesColumnChoicesAndCustomHighlightsAcrossRestart() throws Exception {
+        var root = SettingsManager.getSettingsDirectory().toPath();
+        var file = new File(home.getRoot(), "checkout.log");
+        var store = new Investigation(root);
+        var source = TextLogSource.ssh("example", "echo secret", ignored -> {});
+        var temp = TextLogSource.ssh("other", "echo other", ignored -> {});
+        SwingUtilities.invokeAndWait(() -> {
+            var panel = ui.openLogFile(
+                    file,
+                    true,
+                    JavaLayout.compile(JavaLayout.Dialect.LOGBACK, "%d{yyyy-MM-dd HH:mm:ss.SSS} %p %c - %m%n"));
+            panel.setColumnModes(Map.of("LOGGER", "Hide"));
+            panel.getCurrentRuleColorizer()
+                    .setRules(List.of(new ColorRule(
+                            "LEVEL >= ERROR", ExpressionRule.getRule("LEVEL >= ERROR"), Color.BLUE, Color.WHITE)));
+            source.setBookmarkName("Example");
+            ui.addSource(source);
+            ui.addSource(temp);
+            var views = InvestigationPanel.capture(ui);
+            assertEquals(2, views.size());
+            assertEquals("Example", views.getLast().target());
+            try {
+                store.save("Example", views);
+            } catch (IOException ex) {
+                throw new AssertionError(ex);
+            }
+            ui.sourcePanels().forEach(ui::closeTab);
+            ui.dispose();
+            ui = new LogUI(new SettingsManager());
+            ui.activateViewer();
+        });
+        var views = store.load("Example");
+        assertFalse(Files.readString(root.resolve("investigations/Example.properties"))
+                .contains("secret"));
+        SwingUtilities.invokeAndWait(() -> {
+            var review = new InvestigationPanel(ui, new JournalBookmarksMenu(ui), views);
+            assertTrue(ui.getSources().isEmpty());
+            assertFalse(review.choices.getLast().isEnabled());
+            review.choices.getFirst().doClick(0);
+            review.open.doClick(0);
+            var restored = InvestigationPanel.capture(ui);
+            assertEquals(views.getFirst(), restored.getFirst());
+            assertEquals("Hide", restored.getFirst().columns().get("LOGGER"));
+            assertEquals(
+                    Color.BLUE.getRGB(),
+                    restored.getFirst().highlights().getFirst().background());
+        });
+    }
+
+    @Test
+    public void startOpensAnOfflineDialogThatCanBeCancelled() throws Exception {
+        var root = SettingsManager.getSettingsDirectory().toPath();
+        new JournalBookmark("Orders", "staging", "api.service", "", false).save(root.resolve("journals"));
+        var alias = new Investigation.View(
+                Investigation.Kind.SSH, "Orders", true, "", "", true, true, "AUTO", "", "", List.of(), Map.of());
+        new Investigation(root).save("Checkout", List.of(alias));
+        SwingUtilities.invokeAndWait(() -> {
+            boolean[] inspected = {false};
+            SwingUtilities.invokeLater(() -> {
+                for (var window : ui.getOwnedWindows()) {
+                    if (!(window instanceof JDialog dialog) || !dialog.isShowing()) continue;
+                    try {
+                        var cancel = (JButton) find(dialog, "Cancel");
+                        var open = (JButton) find(dialog, "Open selected sources");
+                        if (cancel != null && open != null && !open.isEnabled()) {
+                            cancel.doClick(0);
+                            inspected[0] = !dialog.isShowing();
+                        }
+                    } finally {
+                        dialog.dispose();
+                    }
+                }
+            });
+            var start = (Container) ui.getTabbedPane().getComponentAt(0);
+            ((JButton) find(start, "Open investigation…")).doClick(0);
+            assertTrue(inspected[0]);
+            assertTrue(ui.getSources().isEmpty());
+        });
+    }
+
+    @Test
+    public void openingBookmarkAssociatesTheExistingReader() throws Exception {
+        var host = new RemoteHost("dummy.invalid", null);
+        var bookmark = new JournalBookmark("Orders", host.host(), "orders.service", "", false);
+        var other = new JournalBookmark("Second", host.host(), "orders.service", "", false);
+        SwingUtilities.invokeAndWait(() -> {
+            var menu = new JournalBookmarksMenu(ui);
+            var temporary = TextLogSource.remote(
+                    "temporary", RemoteHost.journal(false, "orders.service"), host::command, true, ui::streamStatus);
+            var panel = ui.addSource(temporary);
+            try {
+                assertTrue(InvestigationPanel.capture(ui).isEmpty());
+                assertSame(panel, menu.connect(bookmark));
+                assertEquals("Orders", temporary.bookmarkName());
+                assertEquals("Orders", InvestigationPanel.capture(ui).getFirst().target());
+                assertSame(panel, menu.connect(other));
+                assertEquals("Second", InvestigationPanel.capture(ui).getFirst().target());
+                ui.openRemoteLog(
+                        TextLogSource.remote("temporary", bookmark.command(), host::command, true, ui::streamStatus));
+                assertEquals("Second", InvestigationPanel.capture(ui).getFirst().target());
+                assertEquals(1, ui.getSources().size());
+            } finally {
+                ui.sourcePanels().forEach(ui::closeTab);
+            }
+        });
     }
 }
