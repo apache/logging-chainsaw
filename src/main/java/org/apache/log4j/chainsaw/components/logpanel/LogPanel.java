@@ -873,52 +873,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             }
         });
 
-        /*
-         * We listen for new Key's coming in so we can get them automatically
-         * added as columns
-         */
-        tableModel.addNewKeyListener(e -> SwingHelper.invokeOnEDT(() -> {
-            // don't add the column if we already know about it, this could be if we've seen it before and saved the
-            // column preferences
-            // this may throw an illegalargexception - ignore it because we need to add only if not already added
-            // if the column is already added, don't add again
-
-            try {
-                if (table.getColumn(e.getKey()) != null) {
-                    return;
-                }
-                // no need to check search table - we use the same columns
-            } catch (IllegalArgumentException iae) {
-            }
-            TableColumn col = new TableColumn(e.getNewModelIndex());
-            col.setHeaderValue(e.getKey());
-
-            boolean showColumn = "SERVICE".equals(e.getKey())
-                    || ("SOURCE".equals(e.getKey()) && (source == null || source.isSnapshotArchive()));
-            if (showColumn) {
-                col.setPreferredWidth(245);
-                col.setWidth(245);
-            }
-            if (logPanelPreferenceModel.addColumn(col)) {
-                if (showColumn) {
-                    logPanelPreferenceModel.setColumnVisible(e.getKey().toString(), true);
-                }
-                if (logPanelPreferenceModel.isColumnVisible(col)) {
-                    table.addColumn(col);
-                    searchTable.addColumn(col);
-                    if (showColumn) {
-                        for (JTable target : new JTable[] {table, searchTable}) {
-                            int message = target.convertColumnIndexToView(ChainsawColumns.INDEX_MESSAGE_COL_NAME - 1);
-                            if (message >= 0) {
-                                target.moveColumn(target.getColumnCount() - 1, message);
-                            }
-                        }
-                    }
-                    logPanelPreferenceModel.setColumnVisible(e.getKey().toString(), true);
-                }
-            }
-        }));
-
         // if the table is refiltered, try to reselect the last selected row
         // refilter with a newValue of TRUE means refiltering is about to begin
         // refilter with a newValue of FALSE means refiltering is complete
@@ -1670,7 +1624,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         logPanelPreferenceModel.saveDetailPlacement(lowerPanel.placement(), lowerPanel.rightWidth());
         logPanelPreferenceModel.savePaneSizes(lowerPanel.manualSize(), nameTreeAndMainPanelSplit.manualSize());
         logPanelPreferenceModel.setDetailPaneVisible(isDetailVisible());
-        logPanelPreferenceModel.setLogTreePanelVisible(isLogTreeVisible());
     }
 
     private LoggerNameTreePanel createLoggerNameTreePanel() {
@@ -2754,40 +2707,66 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
      * Load default column settings if no settings exist for this identifier
      *
      */
-    private void loadColumnSettings() {
-        TableColumnModel columnModel = table.getColumnModel();
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        Map<String, TableColumn> columnNameMap = new HashMap<>();
+    private final Set<String> detectedColumns = new HashSet<>();
 
-        for (int i = 0; i < columnModel.getColumnCount(); i++) {
-            TableColumn thisColumn = columnModel.getColumn(i);
-            if (thisColumn.getHeaderValue().toString().equalsIgnoreCase(ChainsawConstants.LOG4J_MARKER_COL_NAME)) {
-                thisColumn.setCellEditor(markerCellEditor);
-            }
+    private boolean columnsChanged;
 
-            columnNameMap.put(table.getColumnName(i).toUpperCase(), thisColumn);
-        }
+    // Reveal optional fields once per source. Later sparse batches must not shift the table.
+    private void detectColumn(String name, String value) {
+        if (value != null && !value.isBlank() && detectedColumns.add(name)) columnsChanged = true;
+    }
 
-        for (int i = 0; i < columnModel.getColumnCount(); i++) {
-            TableColumn thisColumn = columnModel.getColumn(i);
-            columnNameMap.put(table.getColumnName(i).toUpperCase(), thisColumn);
-        }
-
-        while (table.getColumnCount() > 0) {
-            table.removeColumn(columnModel.getColumn(0));
-        }
-
-        Map<String, Integer> columnNamesAndWidths = logPanelPreferenceModel.getAllColumnNamesAndWidths();
-        for (String tableColumnName : logPanelPreferenceModel.getVisibleOrderedColumnNames()) {
-            TableColumn column = columnNameMap.get(tableColumnName);
-            if (column != null) {
-                Integer preferredWidth = columnNamesAndWidths.get(tableColumnName);
-                if (null != preferredWidth) {
-                    column.setPreferredWidth(preferredWidth);
+    private void updateColumns() {
+        var order = LogPanelPreferenceModel.COLUMN_ORDER;
+        var widths = logPanelPreferenceModel.getAllColumnNamesAndWidths();
+        for (String name : order) {
+            boolean visible = name.equals(ChainsawConstants.MESSAGE_COL_NAME)
+                    || switch (logPanelPreferenceModel.columnMode(name)) {
+                        case Show -> true;
+                        case Hide -> false;
+                        case Auto -> detectedColumns.contains(name)
+                                && (!name.equals("SOURCE") || source == null || source.isSnapshotArchive());
+                    };
+            for (JTable target : List.of(table, searchTable)) {
+                int index = ((ChainsawCyclicBufferTableModel) target.getModel()).findColumn(name);
+                if (index < 0) continue;
+                int view = target.convertColumnIndexToView(index);
+                var columns = target.getColumnModel();
+                if (view >= 0) {
+                    if (!visible) target.removeColumn(columns.getColumn(view));
+                    continue;
                 }
-                table.addColumn(column);
+                if (!visible) continue;
+                var column = new TableColumn(index, widths.get(name));
+                column.setHeaderValue(name);
+                if (name.equals(ChainsawConstants.LOG4J_MARKER_COL_NAME)) column.setCellEditor(markerCellEditor);
+                target.addColumn(column);
+                int last = target.getColumnCount() - 1;
+                for (int i = 0; i < last; i++) {
+                    if (order.indexOf(target.getColumnName(i)) > order.indexOf(name)) {
+                        target.moveColumn(last, i);
+                        break;
+                    }
+                }
             }
         }
+        columnsChanged = false;
+    }
+
+    private void loadColumnSettings() {
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        for (var target : List.of(table, searchTable)) {
+            var columns = target.getColumnModel();
+            while (columns.getColumnCount() > 0) target.removeColumn(columns.getColumn(0));
+        }
+        detectedColumns.add(ChainsawConstants.TIMESTAMP_COL_NAME);
+        detectedColumns.add(ChainsawConstants.LEVEL_COL_NAME);
+        updateColumns();
+        logPanelPreferenceModel.addEventListener(evt -> {
+            if (!evt.isBeforeUpdate() && evt.getPropertyName().startsWith(LogPanelPreferenceModel.COLUMN_MODE)) {
+                updateColumns();
+            }
+        });
 
         undockedFrame.setSize(getSize());
         undockedFrame.setLocation(getBounds().x, getBounds().y);
@@ -2834,8 +2813,13 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          * EventContainer is a LoggerNameModel imp, use that for notifing
          */
         if (event.m_logger != null && !event.m_logger.isBlank()) {
+            logPanelPreferenceModel.loggerDetected();
+            detectColumn("LOGGER", event.m_logger);
             tableModel.addLoggerName(event.m_logger);
         }
+        detectColumn("SERVICE", event.getProperty("SERVICE"));
+        detectColumn("SOURCE", event.getProperty("SOURCE"));
+        detectColumn("MARKER", event.getProperty("MARKER"));
         logTreePanel.serviceAdded(event.getProperty("SERVICE"));
 
         filterModel.processNewLoggingEvent(event);
@@ -2885,6 +2869,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                         loggingEventWrapper.getLoggingEvent().getProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME);
                 if (marker == null) {
                     loggingEventWrapper.setProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME, "set");
+                    if (detectedColumns.add("MARKER")) updateColumns();
                 } else {
                     loggingEventWrapper.removeProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME);
                 }
@@ -2995,6 +2980,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             // Copy after assigning IDs. Each view needs its own display state.
             rows.replaceAll(LoggingEventWrapper::new);
             int searchAddedRowCount = searchModel.addRows(rows);
+            if (columnsChanged) updateColumns();
             boolean rowAdded = addedRowCount > 0;
             boolean searchRowAdded = searchAddedRowCount > 0;
             long skipped = tableModel.getOversizedCount();
@@ -3103,6 +3089,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                                 .getProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME);
                         if (marker == null) {
                             loggingEventWrapper.setProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME, "set");
+                            if (detectedColumns.add("MARKER")) updateColumns();
                         } else {
                             loggingEventWrapper.removeProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME);
                         }

@@ -35,7 +35,6 @@ import javax.swing.plaf.ColorUIResource;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableColumnModel;
-import org.apache.log4j.chainsaw.ChainsawColumns;
 import org.apache.log4j.chainsaw.ChainsawConstants;
 import org.apache.log4j.chainsaw.SortTableModel;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanelPreferenceModel;
@@ -52,7 +51,6 @@ public class JSortTable extends JTable implements MouseListener {
     protected int sortedColumnIndex = -1;
     protected boolean sortedColumnAscending = true;
     private String sortedColumn;
-    private int lastSelectedColumn = -1;
 
     @Override
     public AccessibleContext getAccessibleContext() {
@@ -303,19 +301,6 @@ public class JSortTable extends JTable implements MouseListener {
         TableColumn message = columns.getColumn(messageIndex);
         if (apply) message.setWidth(Math.max(available, message.getPreferredWidth()));
         return saved;
-    }
-
-    public void changeSelection(int rowIndex, int columnIndex, boolean toggle, boolean extend) {
-        // selection of the msg field causes rendering to flash...skip over it
-        int colToSelect = columnIndex;
-        // CHAINSAW columns are 1-based indexes
-        if (columnIndex + 1 == ChainsawColumns.INDEX_MESSAGE_COL_NAME) {
-            colToSelect = lastSelectedColumn < columnIndex ? columnIndex + 1 : columnIndex - 1;
-            super.changeSelection(rowIndex, colToSelect, toggle, extend);
-        } else {
-            super.changeSelection(rowIndex, columnIndex, toggle, extend);
-        }
-        lastSelectedColumn = colToSelect;
     }
 
     protected void initSortHeader() {

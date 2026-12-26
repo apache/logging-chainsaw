@@ -17,7 +17,6 @@
 package org.apache.log4j.chainsaw.components.logpanel;
 
 import java.util.*;
-import javax.swing.table.TableColumn;
 import org.apache.commons.configuration2.AbstractConfiguration;
 import org.apache.commons.configuration2.event.ConfigurationEvent;
 import org.apache.commons.configuration2.event.EventListener;
@@ -48,7 +47,22 @@ public class LogPanelPreferenceModel {
     public static final String LOGGER_PRECISION = "logpanel.loggerPrecision";
     public static final String SEARCH_RESULTS_VISIBLE = "logpanel.searchResultsVisible";
     public static final String WRAP_MSG = "logpanel.wrapMsg";
-    public static final String VISIBLE_ORDERED_COLUMN_NAMES = "logpanel.visibleOrderedColumnNames";
+    static final String COLUMN_MODE = "logpanel.column.";
+
+    enum ColumnMode {
+        Auto,
+        Show,
+        Hide
+    }
+
+    ColumnMode columnMode(String name) {
+        return tabConfig.get(ColumnMode.class, COLUMN_MODE + name, ColumnMode.Auto);
+    }
+
+    void setColumnMode(String name, ColumnMode mode) {
+        tabConfig.setProperty(COLUMN_MODE + name, mode.name());
+    }
+
     public static final String LEVEL_ICONS_DISPLAYED = "logpanel.levelIconsDisplayed";
     public static final String HIGHLIGHT_SEARCH_MATCH_TEXT = "logpanel.highlightSearchMatchText";
     private static final String LOWER_PANEL_DIVIDER_LOCATION = "logpanel.lowerPanelDividerLocation";
@@ -58,8 +72,7 @@ public class LogPanelPreferenceModel {
     AbstractConfiguration tabConfig;
 
     private final String defaultDateFormatPattern = Constants.SIMPLE_TIME_PATTERN;
-    private Map<String, Integer> allColumnsAndWidths = new HashMap<>();
-    private List<String> visibleOrderedColumnNames = new ArrayList<>();
+    private boolean loggerDetected;
     private final boolean pausedDefault = false;
     private final boolean logTreePanelVisibleDefault = true;
     private final boolean toolTipsVisibleDefault = false;
@@ -79,11 +92,13 @@ public class LogPanelPreferenceModel {
 
     private static final String conversionPatternDefault = DefaultLayoutFactory.getDefaultPatternLayout();
 
-    private static final List<String> defaultOrderedColumnNames = List.of(
+    static final List<String> COLUMN_ORDER = List.of(
             ChainsawConstants.ID_COL_NAME,
             ChainsawConstants.TIMESTAMP_COL_NAME,
-            ChainsawConstants.LOG4J_MARKER_COL_NAME,
+            "SOURCE",
+            "SERVICE",
             ChainsawConstants.LEVEL_COL_NAME,
+            ChainsawConstants.LOG4J_MARKER_COL_NAME,
             ChainsawConstants.LOGGER_COL_NAME,
             ChainsawConstants.MESSAGE_COL_NAME);
 
@@ -98,6 +113,10 @@ public class LogPanelPreferenceModel {
             75,
             ChainsawConstants.LOGGER_COL_NAME,
             125,
+            "SOURCE",
+            245,
+            "SERVICE",
+            245,
             ChainsawConstants.MESSAGE_COL_NAME,
             650);
 
@@ -115,31 +134,6 @@ public class LogPanelPreferenceModel {
 
     public boolean isCyclic() {
         return tabConfig.getBoolean("cyclic", false);
-    }
-
-    /**
-     * Returns an <b>unmodifiable</b> list of the visible columns.
-     * <p>
-     * The reason it is unmodifiable is to enforce the requirement that
-     * the List is actually unique columns.  IT _could_ be a set,
-     * but we need to maintain the order of insertion.
-     *
-     */
-    public List<String> getVisibleOrderedColumnNames() {
-        return defaultOrderedColumnNames;
-    }
-
-    public void setVisibleOrderedColumnNames(List<String> visibleOrderedColumNames) {
-        this.visibleOrderedColumnNames = visibleOrderedColumNames;
-    }
-
-    public boolean addColumn(TableColumn column) {
-        if (allColumnsAndWidths.containsKey(column.getHeaderValue().toString())) {
-            return false;
-        }
-
-        allColumnsAndWidths.put(column.getHeaderValue().toString(), column.getWidth());
-        return true;
     }
 
     /**
@@ -178,9 +172,7 @@ public class LogPanelPreferenceModel {
         setScrollToBottom(model.isScrollToBottom());
         setDetailPaneVisible(model.isDetailPaneVisible());
         setLogTreePanelVisible(model.isLogTreePanelVisible());
-        setVisibleOrderedColumnNames(model.getVisibleOrderedColumnNames());
         setSearchResultsVisible(model.isSearchResultsVisible());
-        setVisibleOrderedColumnNames(model.getVisibleOrderedColumnNames());
         setHiddenLoggers(model.getHiddenLoggers());
         setHiddenExpression(model.getHiddenExpression());
         setAlwaysDisplayExpression(model.getAlwaysDisplayExpression());
@@ -251,37 +243,6 @@ public class LogPanelPreferenceModel {
     }
 
     /**
-     * Returns true if the named column should be made visible otherwise
-     * false.
-     *
-     * @param column
-     * @return column visible flag
-     */
-    public boolean isColumnVisible(TableColumn column) {
-        return visibleOrderedColumnNames.contains(column.getHeaderValue().toString());
-    }
-
-    public void setColumnVisible(String columnName, boolean isVisible) {
-        if (isVisible) {
-            if (!visibleOrderedColumnNames.contains(columnName)) {
-                visibleOrderedColumnNames.add(columnName);
-            }
-        } else {
-            visibleOrderedColumnNames.remove(columnName);
-        }
-        tabConfig.setProperty(VISIBLE_ORDERED_COLUMN_NAMES, visibleOrderedColumnNames);
-    }
-
-    /**
-     * Toggles the state between visible, non-visible for a particular Column name
-     *
-     * @param column
-     */
-    public void toggleColumn(TableColumn column) {
-        setColumnVisible(column.getHeaderValue().toString(), !isColumnVisible(column));
-    }
-
-    /**
      * @return detail pane visible flag
      */
     public final boolean isDetailPaneVisible() {
@@ -334,11 +295,19 @@ public class LogPanelPreferenceModel {
      * @return log tree panel visible flag
      */
     public final boolean isLogTreePanelVisible() {
-        return tabConfig.getBoolean(LOG_TREE_PANEL_VISIBLE, logTreePanelVisibleDefault);
+        return tabConfig.getBoolean(LOG_TREE_PANEL_VISIBLE, logTreePanelVisibleDefault)
+                && (loggerDetected || tabConfig.getBoolean("logpanel.showEmptyTree", false));
     }
 
     public final void setLogTreePanelVisible(boolean logTreePanelVisible) {
+        tabConfig.setProperty("logpanel.showEmptyTree", logTreePanelVisible);
         tabConfig.setProperty(LOG_TREE_PANEL_VISIBLE, logTreePanelVisible);
+    }
+
+    void loggerDetected() {
+        if (loggerDetected) return;
+        loggerDetected = true;
+        if (isLogTreePanelVisible()) tabConfig.setProperty(LOG_TREE_PANEL_VISIBLE, true);
     }
 
     /**

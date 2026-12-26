@@ -461,10 +461,9 @@ public final class TextLogSource {
     final class Lines {
         private final ByteArrayOutputStream partial = new ByteArrayOutputStream();
         private final List<ChainsawLoggingEvent> events = new ArrayList<>();
-        private final String fallbackLogger = isDocker() ? "" : "No logger";
         private int observed;
         private JavaLayout activeLayout = layout;
-        private TextLogParser parser = new TextLogParser(fallbackLogger, activeLayout);
+        private TextLogParser parser = new TextLogParser("", activeLayout);
         private boolean receivedLine;
         private String batchCursor;
         private final Thread owner = Thread.currentThread();
@@ -527,7 +526,7 @@ public final class TextLogSource {
             if (selected != activeLayout) {
                 parser.finish(events);
                 activeLayout = selected;
-                parser = new TextLogParser(fallbackLogger, selected);
+                parser = new TextLogParser("", selected);
             }
             parser.accept(bytes, start, end, events);
             if (isJournal()) {
