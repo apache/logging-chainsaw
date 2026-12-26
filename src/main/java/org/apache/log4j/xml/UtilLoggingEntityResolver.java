@@ -37,10 +37,7 @@ public final class UtilLoggingEntityResolver implements EntityResolver {
      * {@inheritDoc}
      */
     public InputSource resolveEntity(final String publicId, final String systemId) {
-        if (systemId.endsWith("logger.dtd")) {
-            return new InputSource(new ByteArrayInputStream(new byte[0]));
-        } else {
-            return null;
-        }
+        // Never resolve external entities: return an empty source for every one, including logger.dtd.
+        return new InputSource(new ByteArrayInputStream(new byte[0]));
     }
 }

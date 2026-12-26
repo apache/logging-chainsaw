@@ -90,6 +90,14 @@ public class UtilLoggingXMLDecoder implements Decoder {
         try {
             DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
             dbf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            // JUL's XMLFormatter writes a DOCTYPE, so DTDs stay allowed. External entities are disabled.
+            dbf.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            dbf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            dbf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            dbf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            dbf.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            dbf.setXIncludeAware(false);
+            dbf.setExpandEntityReferences(false);
 
             docBuilder = dbf.newDocumentBuilder();
             docBuilder.setEntityResolver(new UtilLoggingEntityResolver());
