@@ -269,7 +269,7 @@ public class EventDisplayTest {
                 .getBackground();
         Color odd = renderer.getTableCellRendererComponent(table, "retry", false, false, 1, message)
                 .getBackground();
-        assertTrue(theme + " row height", table.getRowHeight() >= 24);
+        assertTrue(theme + " row height", table.getRowHeight() >= 29);
         assertTrue(theme + " stripes " + contrast(even, odd), contrast(even, odd) > 1.03 && contrast(even, odd) < 1.20);
         for (int column : new int[] {message, ChainsawColumns.INDEX_TIMESTAMP_COL_NAME - 1}) {
             var cell = renderer.getTableCellRendererComponent(table, "ready", false, false, 0, column);
