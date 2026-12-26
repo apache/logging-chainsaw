@@ -20,6 +20,8 @@ import static org.junit.Assert.*;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import javax.swing.SwingUtilities;
 import org.apache.log4j.chainsaw.color.RuleColorizer;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent.TimeOrigin;
@@ -29,6 +31,62 @@ import org.apache.log4j.rule.ExpressionRule;
 import org.junit.Test;
 
 public class RetentionTest {
+    @Test
+    public void firstSnapshotBatchUsesTheRequestedRetentionImmediately() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (int i = 0; i < 10; i++) {
+                var model = new ChainsawCyclicBufferTableModel(1, new RuleColorizer(), "snapshot");
+                model.setCyclic(false);
+                model.addRows(java.util.List.of(row("first", Level.INFO), row("second", Level.INFO)));
+                assertEquals(2, model.size());
+            }
+        });
+    }
+
+    @Test
+    public void rapidChangesFinishWithTheLastRequestedLimit() throws Exception {
+        var model = new ChainsawCyclicBufferTableModel(2, new RuleColorizer(), "toggle");
+        var finished = new LinkedBlockingQueue<Integer>();
+        SwingUtilities.invokeAndWait(() -> {
+            model.isAddRow(row("first", Level.INFO));
+            model.addPropertyChangeListener("refilter", event -> {
+                if (Boolean.FALSE.equals(event.getNewValue())) finished.add(model.size());
+            });
+            model.setCyclic(false);
+        });
+        assertEquals(Integer.valueOf(1), finished.poll(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> {
+            model.addRows(java.util.List.of(row("second", Level.INFO), row("third", Level.INFO)));
+            assertEquals(3, model.size());
+            model.setCyclic(true);
+            model.setCyclic(false);
+            model.setCyclic(true);
+        });
+        assertEquals(Integer.valueOf(2), finished.poll(5, TimeUnit.SECONDS));
+        assertEquals("second", model.getRow(0).getLoggingEvent().m_message);
+        assertEquals("third", model.getRow(1).getLoggingEvent().m_message);
+    }
+
+    @Test
+    public void retentionChangeCapturesSelectionOnSwingBeforeReplacingRows() throws Exception {
+        var model = new ChainsawCyclicBufferTableModel(2, new RuleColorizer(), "selection");
+        var selected = row("selected", Level.INFO);
+        var callbacks = new LinkedBlockingQueue<String>();
+        SwingUtilities.invokeAndWait(() -> {
+            model.isAddRow(selected);
+            model.addPropertyChangeListener(
+                    "refilter",
+                    event -> callbacks.add(event.getNewValue() + " " + SwingUtilities.isEventDispatchThread() + " "
+                            + model.getRowCount()));
+            model.addTableModelListener(event -> callbacks.add("table " + SwingUtilities.isEventDispatchThread()));
+            model.setCyclic(false);
+        });
+        assertEquals("true true 1", callbacks.poll(5, TimeUnit.SECONDS));
+        assertEquals("table true", callbacks.poll(5, TimeUnit.SECONDS));
+        assertEquals("false true 1", callbacks.poll(5, TimeUnit.SECONDS));
+        assertSame(selected, model.getRow(0));
+    }
+
     @Test
     public void requestTimelineMergesTiesAndLateArrivalsRepeatably() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
