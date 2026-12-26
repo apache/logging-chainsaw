@@ -36,6 +36,7 @@ import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
 import org.apache.log4j.chainsaw.components.tabbedpane.ChainsawTabbedPane;
 import org.apache.log4j.chainsaw.components.welcome.WelcomePanel;
 import org.apache.log4j.chainsaw.dnd.FileDnDTarget;
+import org.apache.log4j.chainsaw.file.StartPanel;
 import org.apache.log4j.chainsaw.help.HelpManager;
 import org.apache.log4j.chainsaw.icons.ChainsawIcons;
 import org.apache.log4j.chainsaw.osx.OSXIntegration;
@@ -144,7 +145,7 @@ public class LogUI extends JFrame {
         setJMenuBar(chainsawToolBarAndMenus.getMenubar());
 
         tabbedPane = new ChainsawTabbedPane();
-        tabbedPane.onClose(this::closeTab);
+        tabbedPane.configureTabs(this::closeComponent, this::newTab);
 
         createDragAndDrop();
 
@@ -237,17 +238,21 @@ public class LogUI extends JFrame {
     }
 
     private LogPanel openTextLog(TextLogSource source, String action) {
+        Component selected = tabbedPane.getSelectedComponent();
         for (var existing : sources) {
-            if (!existing.matchesOpenSsh(source)) continue;
+            if (!existing.matchesOpenSource(source, selected instanceof StartPanel)) continue;
             // A temporary open must not erase a bookmark chosen for this reader.
             if (source.bookmarkName() != null) existing.setBookmarkName(source.bookmarkName());
             var panel = (LogPanel) panelMap.get(existing.getName());
+            if (selected instanceof StartPanel) tabbedPane.remove(selected);
             if (!panel.isDocked()) {
                 panel.showUndockedWindow();
+                if (tabbedPane.getTabCount() == 0) newTab();
             } else {
                 displayPanel(existing.getName(), true);
                 tabbedPane.setSelectedComponent(panel);
             }
+            chainsawToolBarAndMenus.stateChange();
             return panel;
         }
         String base = source.getName();
@@ -262,10 +267,10 @@ public class LogUI extends JFrame {
             }
         }
         var opened = addSource(source);
+        tabbedPane.setSelectedComponent(opened);
         EventQueue.invokeLater(() -> {
             if (!sources.contains(source)) return;
-            tabbedPane.setSelectedComponent(panelMap.get(source.getName()));
-            statusBar.setMessage(action + source.getName());
+            if (tabbedPane.getSelectedComponent() == opened) statusBar.setMessage(action + source.getName());
             source.start();
             chainsawToolBarAndMenus.stateChange();
         });
@@ -328,7 +333,7 @@ public class LogUI extends JFrame {
                         panel, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false));
         logUIPanelBuilder.release(panel);
         tabbedPane.remove(panel);
-        if (tabbedPane.getTabCount() == 0) addWelcomePanel();
+        if (tabbedPane.getTabCount() == 0) newTab();
         chainsawToolBarAndMenus.stateChange();
     }
 
@@ -343,7 +348,6 @@ public class LogUI extends JFrame {
      * Initialises the Help system and the WelcomePanel
      */
     private void setupHelpSystem() {
-        welcomePanel = new WelcomePanel(chainsawToolBarAndMenus.startPanel());
 
         /*
          * Setup a listener on the HelpURL property and automatically change the WelcomePages URL
@@ -353,6 +357,7 @@ public class LogUI extends JFrame {
             URL newURL = (URL) evt.getNewValue();
 
             if (newURL != null) {
+                if (welcomePanel == null) welcomePanel = new WelcomePanel(chainsawToolBarAndMenus.startPanel());
                 welcomePanel.setURL(newURL);
                 ensureWelcomePanelVisible();
             }
@@ -363,9 +368,7 @@ public class LogUI extends JFrame {
      * ensure that the Welcome Panel is made visible
      */
     private void ensureWelcomePanelVisible() {
-        if (!tabbedPane.containsWelcomePanel()) {
-            addWelcomePanel();
-        }
+        if (tabbedPane.indexOfComponent(welcomePanel) < 0) tabbedPane.addTab("Help", welcomePanel);
 
         tabbedPane.setSelectedComponent(welcomePanel);
     }
@@ -443,6 +446,10 @@ public class LogUI extends JFrame {
             LogPanel thisLogPanel = getCurrentLogPanel();
             if (thisLogPanel != null) {
                 thisLogPanel.updateStatusBar();
+            } else if (tabbedPane.getSelectedComponent() instanceof StartPanel picker) {
+                EventQueue.invokeLater(() -> {
+                    if (tabbedPane.getSelectedComponent() == picker) picker.focusOpen();
+                });
             }
         });
 
@@ -454,7 +461,7 @@ public class LogUI extends JFrame {
         tabbedPane.addMouseListener(mouseAdapter);
 
         panePanel.add(tabbedPane);
-        addWelcomePanel();
+        newTab();
 
         getContentPane().add(toolbar, BorderLayout.NORTH);
         getContentPane().add(statusBar, BorderLayout.SOUTH);
@@ -490,14 +497,6 @@ public class LogUI extends JFrame {
 
         setVisible(true);
 
-        /*
-         * loads the saved tab settings and if there are hidden tabs,
-         * hide those tabs out of currently loaded tabs..
-         */
-        if (!configuration.getBoolean("displayWelcomeTab", true)) {
-            displayPanel(ChainsawTabbedPane.WELCOME_TAB, false);
-        }
-
         chainsawToolBarAndMenus.stateChange();
     }
 
@@ -509,7 +508,7 @@ public class LogUI extends JFrame {
         Action showHiddenTabsAction = createShowHiddenTabsAction();
 
         var close = tabPopup.add("Close Tab");
-        close.addActionListener(e -> closeTab(getCurrentLogPanel()));
+        close.addActionListener(e -> closeSelectedTab());
         tabPopup.add(hideCurrentTabAction);
         tabPopup.add(hideOtherTabsAction);
         tabPopup.addSeparator();
@@ -522,7 +521,8 @@ public class LogUI extends JFrame {
                 int index = tabbedPane.indexAtLocation(e.getX(), e.getY());
                 if (index < 0) return;
                 tabbedPane.setSelectedIndex(index);
-                close.setEnabled(getCurrentLogPanel() != null);
+                close.setEnabled(canCloseSelectedTab());
+                hideCurrentTabAction.setEnabled(getCurrentLogPanel() != null);
                 super.checkPopup(e);
             }
         };
@@ -556,19 +556,30 @@ public class LogUI extends JFrame {
         tabbedPane.setSelectedComponent(diagnostics);
     }
 
-    public void addWelcomePanel() {
-        tabbedPane.insertTab(
-                ChainsawTabbedPane.WELCOME_TAB, null, welcomePanel, "Open files, containers and SSH streams", 0);
-        tabbedPane.setSelectedComponent(welcomePanel);
-        panelMap.put(ChainsawTabbedPane.WELCOME_TAB, welcomePanel);
+    public void newTab() {
+        var picker = chainsawToolBarAndMenus.startPanel();
+        tabbedPane.addTab("New Tab", picker);
+        tabbedPane.setSelectedComponent(picker);
     }
 
-    public void removeWelcomePanel() {
-        EventQueue.invokeLater(() -> {
-            if (tabbedPane.containsWelcomePanel()) {
-                tabbedPane.remove(tabbedPane.getComponentAt(tabbedPane.indexOfTab(ChainsawTabbedPane.WELCOME_TAB)));
-            }
-        });
+    public boolean canCloseSelectedTab() {
+        return tabbedPane.getSelectedComponent() != null
+                && !(tabbedPane.getTabCount() == 1 && tabbedPane.getSelectedComponent() instanceof StartPanel);
+    }
+
+    public void closeSelectedTab() {
+        if (canCloseSelectedTab()) closeComponent(tabbedPane.getSelectedComponent());
+    }
+
+    private void closeComponent(Component tab) {
+        if (tab instanceof LogPanel panel) {
+            closeTab(panel);
+        } else if (tabbedPane.indexOfComponent(tab) >= 0) {
+            if (tabbedPane.getTabCount() == 1 && tab instanceof StartPanel) return;
+            tabbedPane.remove(tab);
+            if (tabbedPane.getTabCount() == 0) newTab();
+            chainsawToolBarAndMenus.stateChange();
+        }
     }
 
     public void showAboutBox() {
@@ -753,13 +764,11 @@ public class LogUI extends JFrame {
     private Action createHideCurrentTabAction() {
         return new AbstractAction("Hide (keep reading)") {
             public void actionPerformed(ActionEvent e) {
-                Component selectedComp = tabbedPane.getSelectedComponent();
-                if (selectedComp instanceof LogPanel) {
-                    displayPanel(getCurrentLogPanel().getIdentifier(), false);
-                    chainsawToolBarAndMenus.stateChange();
-                } else {
-                    tabbedPane.remove(selectedComp);
-                }
+                var panel = getCurrentLogPanel();
+                if (panel == null) return;
+                displayPanel(panel.getIdentifier(), false);
+                if (tabbedPane.getTabCount() == 0) newTab();
+                chainsawToolBarAndMenus.stateChange();
             }
         };
     }
@@ -767,29 +776,12 @@ public class LogUI extends JFrame {
     private Action createHideOtherTabsAction() {
         return new AbstractAction("Hide Others") {
             public void actionPerformed(ActionEvent e) {
-                Component selectedComp = tabbedPane.getSelectedComponent();
-                String currentName;
-                if (selectedComp instanceof LogPanel) {
-                    currentName = getCurrentLogPanel().getIdentifier();
-                } else if (selectedComp instanceof WelcomePanel) {
-                    currentName = ChainsawTabbedPane.WELCOME_TAB;
-                } else {
-                    return;
+                Component selected = tabbedPane.getSelectedComponent();
+                for (int i = tabbedPane.getTabCount() - 1; i >= 0; i--) {
+                    Component other = tabbedPane.getComponentAt(i);
+                    if (other != selected && other instanceof LogPanel) tabbedPane.removeTabAt(i);
                 }
-
-                int count = tabbedPane.getTabCount();
-                int index = 0;
-
-                for (int i = 0; i < count; i++) {
-                    String name = tabbedPane.getTitleAt(index);
-
-                    if (panelMap.containsKey(name) && !name.equals(currentName)) {
-                        displayPanel(name, false);
-                        chainsawToolBarAndMenus.stateChange();
-                    } else {
-                        index++;
-                    }
-                }
+                chainsawToolBarAndMenus.stateChange();
             }
         };
     }

@@ -19,6 +19,7 @@ package org.apache.log4j.chainsaw.components.tabbedpane;
 import java.awt.*;
 import javax.swing.*;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
+import org.apache.log4j.chainsaw.file.StartPanel;
 
 /**
  * The only reason this class is needed is because
@@ -39,12 +40,16 @@ import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
  * @author Scott Deboy &lt;sdeboy@apache.org&gt;
  */
 public class ChainsawTabbedPane extends JTabbedPane {
-    public static final String WELCOME_TAB = "Start";
+    private java.util.function.Consumer<Component> closeHandler;
+    private final JButton plus = new JButton("+");
 
-    private java.util.function.Consumer<LogPanel> closeHandler;
-
-    public void onClose(java.util.function.Consumer<LogPanel> handler) {
+    public void configureTabs(java.util.function.Consumer<Component> handler, Runnable newTab) {
         closeHandler = handler;
+        plus.getAccessibleContext().setAccessibleName("New Tab");
+        plus.setToolTipText("New Tab");
+        plus.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 8));
+        plus.setContentAreaFilled(false);
+        plus.addActionListener(e -> newTab.run());
         addChangeListener(e -> {
             int index = getSelectedIndex();
             if (index >= 0 && getSelectedComponent() instanceof LogPanel && getIconAt(index) != null) {
@@ -64,10 +69,12 @@ public class ChainsawTabbedPane extends JTabbedPane {
     @Override
     public void insertTab(String title, Icon icon, Component component, String tip, int index) {
         super.insertTab(title, icon, component, tip, index);
-        if (!(component instanceof LogPanel panel) || closeHandler == null) return;
+        if (closeHandler == null) return;
         var header = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 3, 0));
         header.setOpaque(false);
-        header.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 4));
+        // Aqua gives tab headers a fixed height, even with custom controls.
+        int padding = "Aqua".equals(UIManager.getLookAndFeel().getID()) ? 0 : 4;
+        header.setBorder(BorderFactory.createEmptyBorder(padding, 6, padding, 4));
         var label = new JLabel(title, icon, JLabel.LEADING);
         header.add(label);
         var close = new JButton("×");
@@ -75,20 +82,35 @@ public class ChainsawTabbedPane extends JTabbedPane {
         close.setContentAreaFilled(false);
         close.setToolTipText("Close " + title);
         close.getAccessibleContext().setAccessibleName(close.getToolTipText());
-        close.addActionListener(e -> closeHandler.accept(panel));
+        close.addActionListener(e -> closeHandler.accept(component));
         header.add(close);
         setTabComponentAt(index, header);
-        panel.onCloseWindow(() -> closeHandler.accept(panel));
+        if (component instanceof LogPanel panel) panel.onCloseWindow(() -> closeHandler.accept(panel));
+        updateHeaderControls();
     }
 
-    /**
-     * Returns true if this TabbedPane has an instance of the WelcomePanel
-     * in it
-     *
-     * @return true/false
-     */
-    public boolean containsWelcomePanel() {
-        return indexOfTab(WELCOME_TAB) > -1;
+    @Override
+    public void removeTabAt(int index) {
+        super.removeTabAt(index);
+        updateHeaderControls();
+    }
+
+    private void updateHeaderControls() {
+        if (closeHandler == null) return;
+        if (getTabCount() <= 2) {
+            for (int i = 0; i < getTabCount(); i++) {
+                if (getComponentAt(i) instanceof StartPanel && getTabComponentAt(i) instanceof JPanel header) {
+                    header.getComponent(1).setVisible(getTabCount() > 1);
+                }
+            }
+        }
+        var old = plus.getParent();
+        if (getTabCount() == 0) {
+            if (old != null) old.remove(plus);
+        } else if (getTabComponentAt(getTabCount() - 1) instanceof JPanel last && last != old) {
+            last.add(plus);
+            revalidate();
+        }
     }
 
     /**

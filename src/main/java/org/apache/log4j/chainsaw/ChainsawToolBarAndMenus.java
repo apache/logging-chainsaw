@@ -42,7 +42,6 @@ import org.apache.log4j.chainsaw.osx.OSXIntegration;
 public class ChainsawToolBarAndMenus implements ChangeListener {
     private final Action changeModelAction;
     private final Action clearAction;
-    private final Action toggleWelcomeVisibleAction;
     private final Action findPreviousColorizedEventAction;
     private final Action findNextColorizedEventAction;
     private final Action findNextMarkerAction;
@@ -69,7 +68,6 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
     private final JCheckBoxMenuItem toggleStatusBarCheck = new JCheckBoxMenuItem();
     private final JMenu viewMenu = new JMenu("View");
     private final JMenuBar menuBar;
-    private final JCheckBoxMenuItem menuShowWelcome = new JCheckBoxMenuItem();
     private final JToolBar toolbar;
     private final JLabel streamStatus = new JLabel();
     private final LogUI logui;
@@ -112,7 +110,6 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
         menuBar = new JMenuBar();
         bookmarks = new JournalBookmarksMenu(logui);
         fileMenu = new FileMenu(logui, bookmarks);
-        toggleWelcomeVisibleAction = toggleWelcomeVisibleAction();
         changeModelAction = createChangeModelAction();
         findNextMarkerAction = createFindNextMarkerAction();
         findPreviousColorizedEventAction = getFindPreviousColorizedEventAction();
@@ -200,7 +197,8 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
         action.putValue(
                 Action.ACCELERATOR_KEY,
                 KeyStroke.getKeyStroke(
-                        KeyEvent.VK_T, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
+                        KeyEvent.VK_T,
+                        Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK));
         action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.WINDOW_ICON));
 
         return action;
@@ -361,26 +359,6 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
         return action;
     }
 
-    private Action toggleWelcomeVisibleAction() {
-        final Action action = new AbstractAction() {
-            public void actionPerformed(ActionEvent e) {
-                toggleWelcomeVisibleAction.putValue(Action.NAME, "Start tab");
-                if (menuShowWelcome.isSelected()) {
-                    logui.addWelcomePanel();
-                } else {
-                    logui.removeWelcomePanel();
-                }
-            }
-        };
-
-        action.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke("F1"));
-        action.putValue(Action.SHORT_DESCRIPTION, "Toggles the Start tab");
-        action.putValue(Action.MNEMONIC_KEY, KeyEvent.VK_C);
-        action.putValue(Action.NAME, "Start tab");
-
-        return action;
-    }
-
     private void createMenuBar() {
         JMenuItem menuItemUseRightMouse =
                 new JMenuItem("Other options available via panel's right mouse button popup menu");
@@ -390,8 +368,6 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
 
         toggleShowToolbarCheck.setAction(toggleToolbarAction);
         toggleShowToolbarCheck.setSelected(applicationPreferenceModel.isToolbarVisible());
-
-        menuShowWelcome.setAction(toggleWelcomeVisibleAction);
 
         JCheckBoxMenuItem pause = new JCheckBoxMenuItem(pauseAction);
         JMenuItem menuPrefs = new JMenuItem(showPreferencesAction);
@@ -465,7 +441,6 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
 
         viewMenu.add(toggleShowToolbarCheck);
         viewMenu.add(toggleStatusBarCheck);
-        viewMenu.add(menuShowWelcome);
         var diagnostics = new JMenuItem("Chainsaw logs");
         diagnostics.addActionListener(e -> logui.showChainsawLogs());
         viewMenu.add(diagnostics);
@@ -659,7 +634,8 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
                 .getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(
                         KeyStroke.getKeyStroke(
-                                KeyEvent.VK_T, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()),
+                                KeyEvent.VK_T,
+                                Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK),
                         toggleLogTreeAction.getValue(Action.NAME));
 
         scrollToBottomButton.setAction(toggleScrollToBottomAction);
@@ -742,7 +718,6 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
             scrollToBottomButton.setSelected(false);
             toggleDetailMenuItem.setSelected(false);
         }
-        menuShowWelcome.setSelected(logui.getTabbedPane().containsWelcomePanel());
 
         /**
          * We get the currently selected LogPanel, and if null, deactivate some
@@ -752,7 +727,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
 
         streamStatus.setText(logui.getStreamStatus());
         fileMenu.getReconnectAction().setEnabled(logui.canReconnect());
-        fileMenu.setCloseEnabled(logPanel != null);
+        fileMenu.setCloseEnabled(logui.canCloseSelectedTab());
         fileMenu.getStopAction().setEnabled(logui.isReading());
         fileMenu.getFileSaveAction().setEnabled(logPanel != null);
         boolean activateLogPanelActions = true;
@@ -760,7 +735,6 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
         if (logPanel == null) {
             activateLogPanelActions = false;
             activeTabMenu.setEnabled(false);
-            toggleWelcomeVisibleAction.setEnabled(true);
             pauseButton.setSelected(false);
             detailPaneButton.setSelected(false);
             toggleCyclicButton.setSelected(false);

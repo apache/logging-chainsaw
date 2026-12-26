@@ -60,6 +60,7 @@ public final class TextLogSource {
 
     private volatile String lastReceipt = "";
     private volatile Thread worker;
+    private volatile boolean started;
     private Process process;
     private static final int WITHOUT_LOGGER = 1;
     private static final int WITH_LOGGER = 2;
@@ -266,13 +267,23 @@ public final class TextLogSource {
         return getName() + " · systemd journal" + (units.isEmpty() ? "" : " · " + String.join(", ", units));
     }
 
-    /** Compare the actual SSH arguments privately. Display names can collide or change. */
-    public boolean matchesOpenSsh(TextLogSource requested) {
-        return "SSH".equals(transport)
-                && "SSH".equals(requested.transport)
-                && (isRunning() || streamStatus.isEmpty())
+    /** Compare source details privately. Display names can collide or change. */
+    public boolean matchesOpenSource(TextLogSource requested, boolean fromPicker) {
+        if (!transport.equals(requested.transport) || (!fromPicker && !"SSH".equals(transport))) return false;
+        if (layout != requested.layout
+                && (layout == null
+                        || requested.layout == null
+                        || layout.dialect() != requested.layout.dialect()
+                        || !layout.pattern().equals(requested.layout.pattern()))) return false;
+        if (file != null) {
+            return follow == requested.follow
+                    && (!follow || isRunning() || !started)
+                    && file.toAbsolutePath()
+                            .normalize()
+                            .equals(requested.file.toAbsolutePath().normalize());
+        }
+        return (isRunning() || streamStatus.isEmpty())
                 && isJournal() == requested.isJournal()
-                && java.util.Objects.equals(layout, requested.layout)
                 && command.command().equals(requested.command.command());
     }
 
@@ -322,6 +333,7 @@ public final class TextLogSource {
             if (dockerPosition == null) dockerOutput = 0;
             streamStatus = isJournal() ? "SSH connecting" : transport + " running";
         }
+        started = true;
         worker = new Thread(this::read, "Chainsaw text reader");
         worker.setDaemon(true);
         worker.start();

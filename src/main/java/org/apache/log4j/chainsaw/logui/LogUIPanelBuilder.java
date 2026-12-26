@@ -30,6 +30,7 @@ import org.apache.log4j.chainsaw.color.RuleColorizer;
 import org.apache.log4j.chainsaw.components.elements.TabIconHandler;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
 import org.apache.log4j.chainsaw.components.tabbedpane.ChainsawTabbedPane;
+import org.apache.log4j.chainsaw.file.StartPanel;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.log4j.chainsaw.source.TextLogSource;
 import org.apache.logging.log4j.LogManager;
@@ -146,10 +147,16 @@ public class LogUIPanelBuilder {
 
         logger.debug("adding logpanel to tabbed pane: {}", ident);
 
-        // NOTE: tab addition is a very fragile process - if you modify this code,
-        // verify the frames in the individual log panels initialize to their
-        // correct sizes
-        tabbedPane.add(ident, thisPanel);
+        Component selected = tabbedPane.getSelectedComponent();
+        if (input != null && selected instanceof StartPanel) {
+            tabbedPane.insertTab(ident, null, thisPanel, null, tabbedPane.getSelectedIndex());
+            tabbedPane.setSelectedComponent(thisPanel);
+            tabbedPane.remove(selected);
+        } else if (input != null && selected instanceof LogPanel) {
+            tabbedPane.insertTab(ident, null, thisPanel, null, tabbedPane.getSelectedIndex() + 1);
+        } else {
+            tabbedPane.add(ident, thisPanel);
+        }
         panelMap.put(ident, thisPanel);
 
         /*

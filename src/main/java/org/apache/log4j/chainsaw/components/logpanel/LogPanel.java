@@ -2442,7 +2442,8 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         dockToggleLogTreeAction.putValue(
                 Action.ACCELERATOR_KEY,
                 KeyStroke.getKeyStroke(
-                        KeyEvent.VK_T, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
+                        KeyEvent.VK_T,
+                        Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK));
         dockToggleLogTreeAction.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.WINDOW_ICON));
 
         final SmallToggleButton toggleLogTreeButton = new SmallToggleButton(dockToggleLogTreeAction);

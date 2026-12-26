@@ -27,7 +27,7 @@ import org.apache.log4j.chainsaw.source.JavaLayout;
 
 /**
  * The complete File Menu for the main GUI, containing
- * the Load, Save, Close Welcome Tab, and Exit actions
+ * the Open, Save, New Tab, Close Tab and Exit actions
  *
  * @author Paul Smith &lt;psmith@apache.org&gt;
  * @author Scott Deboy &lt;sdeboy@apache.org&gt;
@@ -97,6 +97,10 @@ public class FileMenu extends JMenu {
 
         JMenuItem menuItemExit = new JMenuItem(exitAction);
 
+        var newTab = add("New Tab");
+        newTab.setAccelerator(KeyStroke.getKeyStroke(
+                KeyEvent.VK_T, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        newTab.addActionListener(e -> logUI.newTab());
         add(loadLog4JAction);
         snapshot = new AbstractAction("Open Snapshot…") {
             public void actionPerformed(ActionEvent e) {
@@ -148,7 +152,7 @@ public class FileMenu extends JMenu {
         var close = new JMenuItem("Close Tab");
         close.setAccelerator(KeyStroke.getKeyStroke(
                 KeyEvent.VK_W, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
-        close.addActionListener(e -> logUI.closeTab(logUI.getCurrentLogPanel()));
+        close.addActionListener(e -> logUI.closeSelectedTab());
         close.setEnabled(false);
         add(close);
         closeTab = close;
