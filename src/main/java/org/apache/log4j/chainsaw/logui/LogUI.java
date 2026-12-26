@@ -65,6 +65,7 @@ import org.apache.logging.log4j.Logger;
  */
 public class LogUI extends JFrame {
     private static Logger logger = LogManager.getLogger(LogUI.class);
+    private Rectangle normalBounds;
     private static final String MAIN_WINDOW_HEIGHT = "main.window.height";
     private static final String MAIN_WINDOW_WIDTH = "main.window.width";
     private static final String MAIN_WINDOW_Y = "main.window.y";
@@ -369,20 +370,53 @@ public class LogUI extends JFrame {
      * Given the load event, configures the size/location of the main window etc. etc.
      */
     private void loadSettings() {
-        AbstractConfiguration config = settingsManager.getGlobalConfiguration();
-        setLocation(config.getInt(LogUI.MAIN_WINDOW_X, 0), config.getInt(LogUI.MAIN_WINDOW_Y, 0));
-
-        int width = config.getInt(LogUI.MAIN_WINDOW_WIDTH, -1);
-        int height = config.getInt(LogUI.MAIN_WINDOW_HEIGHT, -1);
-
-        if (width == -1 && height == -1) {
-            width = Toolkit.getDefaultToolkit().getScreenSize().width;
-            height = Toolkit.getDefaultToolkit().getScreenSize().height;
-            setSize(width, height);
-            setExtendedState(getExtendedState() | MAXIMIZED_BOTH);
-        } else {
-            setSize(width, height);
+        var graphics = getGraphicsConfiguration();
+        int x = configuration.getInt(MAIN_WINDOW_X, Integer.MIN_VALUE);
+        int y = configuration.getInt(MAIN_WINDOW_Y, Integer.MIN_VALUE);
+        for (var screen : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+            var candidate = screen.getDefaultConfiguration();
+            if (candidate.getBounds().contains(x, y)) {
+                graphics = candidate;
+                break;
+            }
         }
+        Rectangle area = graphics.getBounds();
+        var insets = Toolkit.getDefaultToolkit().getScreenInsets(graphics);
+        area.setBounds(
+                area.x + insets.left,
+                area.y + insets.top,
+                area.width - insets.left - insets.right,
+                area.height - insets.top - insets.bottom);
+        int width = configuration.getInt(MAIN_WINDOW_WIDTH, -1);
+        int height = configuration.getInt(MAIN_WINDOW_HEIGHT, -1);
+        if (width <= 0 || height <= 0) {
+            width = Math.min(1400, area.width * 9 / 10);
+            height = Math.min(900, area.height * 9 / 10);
+        }
+        width = Math.min(width, area.width);
+        height = Math.min(height, area.height);
+        if (!graphics.getBounds().contains(x, y)) {
+            x = area.x + (area.width - width) / 2;
+            y = area.y + (area.height - height) / 2;
+        }
+        setBounds(
+                Math.clamp(x, area.x, area.x + area.width - width),
+                Math.clamp(y, area.y, area.y + area.height - height),
+                width,
+                height);
+        normalBounds = getBounds();
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentMoved(java.awt.event.ComponentEvent e) {
+                rememberNormalBounds();
+            }
+
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                rememberNormalBounds();
+            }
+        });
+        if (configuration.getBoolean("main.window.maximized", false)) setExtendedState(MAXIMIZED_BOTH);
 
         chainsawToolBarAndMenus.stateChange();
     }
@@ -394,7 +428,6 @@ public class LogUI extends JFrame {
      */
     public void activateViewer() {
         initGUI();
-        loadSettings();
 
         JPanel panePanel = new JPanel();
         panePanel.setLayout(new BorderLayout(2, 2));
@@ -441,6 +474,7 @@ public class LogUI extends JFrame {
                 (screenDimension.height / 2) - (preferencesFrame.getSize().height / 2)));
 
         pack();
+        loadSettings();
 
         tabbedPane.addMouseListener(createTabPopupListener());
 
@@ -571,10 +605,25 @@ public class LogUI extends JFrame {
         shutdownListenerList.add(ShutdownListener.class, listener);
     }
 
+    private void rememberNormalBounds() {
+        if (getExtendedState() == NORMAL && getWidth() > 0 && getHeight() > 0) normalBounds = getBounds();
+    }
+
+    void saveWindowSettings() {
+        rememberNormalBounds();
+        if (normalBounds == null) return;
+        configuration.setProperty(MAIN_WINDOW_X, normalBounds.x);
+        configuration.setProperty(MAIN_WINDOW_Y, normalBounds.y);
+        configuration.setProperty(MAIN_WINDOW_WIDTH, normalBounds.width);
+        configuration.setProperty(MAIN_WINDOW_HEIGHT, normalBounds.height);
+        configuration.setProperty("main.window.maximized", (getExtendedState() & MAXIMIZED_BOTH) == MAXIMIZED_BOTH);
+    }
+
     /**
      * Exits the application, ensuring Settings are saved.
      */
     public boolean exit() {
+        saveWindowSettings();
         for (Component comp : panelMap.values()) {
             if (comp instanceof LogPanel) {
                 ((LogPanel) comp).saveSettings();
