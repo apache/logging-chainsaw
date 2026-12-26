@@ -80,11 +80,12 @@ public class DockerBookmarkTest {
                 System.out.print(Files.readString(dir.resolve("ps")));
             } else if (args[3].equals("logs")) {
                 Files.writeString(dir.resolve("args"), String.join(" ", args));
+                String prefix = List.of(args).contains("--timestamps") ? "2026-12-26T14:10:01.123456789Z " : "";
                 if (Files.exists(dir.resolve("live"))) {
                     for (int i = 0; i < 500 && !Files.exists(dir.resolve("emit")); i++) Thread.sleep(20);
-                    System.out.println("plain text");
+                    System.out.println(prefix + "plain text");
                     for (int i = 0; i < 500 && !Files.exists(dir.resolve("apply")); i++) Thread.sleep(20);
-                    System.out.println("12:34:56|INFO|orders.Api|second");
+                    System.out.println(prefix + "12:34:56|INFO|orders.Api|second");
                     return;
                 }
                 if (Files.exists(dir.resolve("output"))) {
@@ -98,16 +99,88 @@ public class DockerBookmarkTest {
                     System.out.println("\tat orders.Api.run(Api.java:42)");
                     return;
                 }
-                System.out.println("INFO orders - Über");
-                System.err.println("WARN orders - late");
+                System.out.println(prefix + "INFO orders - Über");
+                System.err.println(prefix + "WARN orders - late");
                 if (List.of(args).contains("--follow")) {
-                    for (int i = 0; i < 5000; i++) System.out.println("INFO orders - row " + i);
+                    for (int i = 0; i < 5000; i++) System.out.println(prefix + "INFO orders - row " + i);
                     Files.writeString(
                             dir.resolve("pid"),
                             Long.toString(ProcessHandle.current().pid()));
                     Thread.sleep(30000);
                 }
             } else System.exit(3);
+        }
+    }
+
+    @Test
+    public void preservesOutOfOrderOutputAndCancelsScheduledRetry() throws Exception {
+        Path dir = home.getRoot().toPath();
+        var target = new DockerBookmark.Container("abc123\tapi-1\tapp:v1\trunning\t\t");
+        var bookmark = new DockerBookmark("Orders", "local-dev", target, false, 125, true, "", "");
+        var rows = new LinkedBlockingQueue<ChainsawLoggingEvent>();
+        var source = bookmark.source(cli(), target, ignored -> {});
+        source.addChainsawEventBatchListener(rows::addAll);
+        Files.writeString(
+                dir.resolve("output"),
+                "2026-12-26T14:10:02.000000000Z INFO orders - first\n"
+                        + "2026-12-26T14:10:01.000000000Z INFO orders - second\n");
+        source.start();
+        try {
+            await(() -> source.getStreamStatus().contains("retry"));
+            assertEquals(2, rows.size());
+            assertEquals("first", rows.remove().getMessageBody());
+            assertEquals("second", rows.remove().getMessageBody());
+        } finally {
+            source.shutdown();
+        }
+        Files.delete(dir.resolve("args"));
+        Thread.sleep(1250);
+        assertFalse(Files.exists(dir.resolve("args")));
+        assertFalse(source.isRunning());
+    }
+
+    @Test
+    public void resumesDockerFollowAtPhysicalLineBoundaryWithoutDroppingIdenticalNewEvents() throws Exception {
+        Path dir = home.getRoot().toPath();
+        String time = "2026-12-26T14:10:01.123456789Z";
+        String row = time + " INFO orders - repeated\n";
+        var target = new DockerBookmark.Container("abc123\tapi-1\tapp:v1\trunning\t\t");
+        var bookmark = new DockerBookmark("Orders", "local-dev", target, false, 125, true, "", "");
+        var rows = new LinkedBlockingQueue<ChainsawLoggingEvent>();
+        var status = new LinkedBlockingQueue<String>();
+        var source = bookmark.source(cli(), target, status::add);
+        source.addChainsawEventBatchListener(rows::addAll);
+        Files.writeString(dir.resolve("output"), row.repeat(2));
+        source.start();
+        try {
+            await(() -> rows.size() >= 2);
+            assertEquals("repeated", rows.remove().getMessageBody());
+            assertEquals("repeated", rows.remove().getMessageBody());
+            assertTrue(Files.readString(dir.resolve("args")).contains("--timestamps"));
+            await(() -> source.getStreamStatus().contains("retry"));
+            Files.writeString(
+                    dir.resolve("output"),
+                    row.repeat(3)
+                            + "2026-12-26T14:10:01.123456790Z ERROR orders - failed\n"
+                            + "2026-12-26T14:10:01.123456791Z     at app.Main.run(Main.java:8)\n");
+            await(() -> rows.size() >= 2);
+            assertEquals("repeated", rows.remove().getMessageBody());
+            assertTrue(rows.remove().getMessageBody().contains("failed\n    at app.Main"));
+            assertTrue(rows.isEmpty());
+            String command = Files.readString(dir.resolve("args"));
+            assertTrue(command, command.contains("--since " + time));
+            assertFalse(command.contains("--tail"));
+            source.shutdown();
+            Files.writeString(
+                    dir.resolve("output"),
+                    "2026-12-26T14:10:01.123456791Z     at app.Main.run(Main.java:8)\n"
+                            + "2026-12-26T14:10:02.000000000Z INFO orders - back\n");
+            source.reconnect();
+            await(() -> !rows.isEmpty());
+            assertEquals("back", rows.remove().getMessageBody());
+            assertTrue(rows.isEmpty());
+        } finally {
+            source.shutdown();
         }
     }
 
@@ -143,7 +216,11 @@ public class DockerBookmarkTest {
             assertEquals("dev@work", selected.remote.host());
             var args = picker.temporary().reader(command, selected).command();
             assertTrue(args.contains("ControlPath=none"));
-            assertEquals("docker logs --tail 250 --follow abc123", args.getLast());
+            assertEquals("docker logs --tail 250 --timestamps --follow abc123", args.getLast());
+            String time = "2026-12-26T14:10:02.000000000Z";
+            assertEquals(
+                    "docker logs --since " + time + " --timestamps --follow abc123",
+                    picker.temporary().reader(command, selected, time).command().getLast());
             picker.contexts.setSelectedIndex(1);
             assertFalse(picker.retry.isVisible());
         });
@@ -322,9 +399,9 @@ public class DockerBookmarkTest {
             assertEquals("plain text", rows.remove().getMessageBody());
             source.setLayout(JavaLayout.compile(JavaLayout.Dialect.LOG4J2, "%d{HH:mm:ss}|%level|%logger|%msg%n"));
             Files.createFile(dir.resolve("apply"));
-            await(() -> !source.isRunning());
+            await(() -> source.getStreamStatus().contains("retry"));
             assertEquals("orders.Api", rows.remove().m_logger);
-            assertTrue(source.getStreamStatus().contains("Some lines without a logger"));
+            assertTrue(status.stream().anyMatch(text -> text.contains("Some lines without a logger")));
         } finally {
             source.shutdown();
         }
@@ -394,7 +471,8 @@ public class DockerBookmarkTest {
                 assertTrue(source.getSourceLabel().contains("local-dev"));
                 assertFalse(source.getStreamStatus().contains("SSH"));
                 assertTrue(Files.readString(dir.resolve("args"))
-                        .endsWith("--context local-dev logs --tail 125 " + (follow ? "--follow " : "") + "abc123"));
+                        .endsWith("--context local-dev logs --tail 125 " + (follow ? "--timestamps --follow " : "")
+                                + "abc123"));
                 if (follow) {
                     for (int i = 0; i < 5000; i++)
                         assertEquals("row " + i, rows.poll(6, TimeUnit.SECONDS).getMessageBody());
