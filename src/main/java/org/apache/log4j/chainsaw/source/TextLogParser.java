@@ -51,6 +51,8 @@ final class TextLogParser {
     String journalCursor;
     private final StringBuilder message = new StringBuilder();
     private Header pending;
+    private String pendingService;
+    private StringBuilder original;
     private JulHeader julHeader;
     private Instant julRecorded;
     private String julLevel;
@@ -83,7 +85,7 @@ final class TextLogParser {
             if (first < end && bytes[first] == '{') {
                 // JsonCursor requires one complete byte array. Reuse an assembled line when possible.
                 byte[] line = start == 0 && end == bytes.length ? bytes : Arrays.copyOfRange(bytes, start, end);
-                acceptJson(line, output, recorded);
+                acceptJson(line, output, recorded, null, null);
                 return;
             }
         }
@@ -95,7 +97,17 @@ final class TextLogParser {
         accept(line, output, null);
     }
 
-    private void accept(String line, List<ChainsawLoggingEvent> output, Instant recorded) {
+    private void accept(String raw, List<ChainsawLoggingEvent> output, Instant recorded) {
+        String line = ContainerLog.stripColor(raw);
+        String service = null;
+        if (line.indexOf('|') > 0) {
+            var prefix = ContainerLog.COMPOSE.matcher(line);
+            if (prefix.lookingAt()) {
+                service = prefix.group(1);
+                line = line.substring(prefix.end());
+            }
+        }
+        if (!java.util.Objects.equals(service, pendingService)) finish(output);
         journalCursor = null;
         if (julHeader != null) {
             int colon = line.indexOf(':');
@@ -103,6 +115,7 @@ final class TextLogParser {
                 String label = line.substring(0, colon);
                 var builder = julHeader.event(label, source);
                 if (builder != null) {
+                    appendOriginal(julHeader.line(), line, raw);
                     message.append(julHeader.line()).append('\n');
                     pending = new Header(builder, message.length());
                     message.append(line);
@@ -117,6 +130,7 @@ final class TextLogParser {
             JulHeader candidate = JulHeader.parse(line);
             if (candidate != null) {
                 finish(output);
+                beginOriginal(line, raw, service);
                 julHeader = candidate;
                 julRecorded = recorded;
                 return;
@@ -128,20 +142,31 @@ final class TextLogParser {
         }
         if ((layout != null && layout.paths != null)
                 || (layout == null && line.stripLeading().startsWith("{"))) {
-            acceptJson(line.getBytes(StandardCharsets.UTF_8), output, recorded);
+            acceptJson(line.getBytes(StandardCharsets.UTF_8), output, recorded, raw == line ? null : raw, service);
             return;
         }
 
+        if (layout == null) {
+            var logfmt = ContainerLog.logfmt(line, recorded);
+            if (logfmt != null) {
+                finish(output);
+                var event = logfmt.setOriginalText(raw).create();
+                if (service != null) event.setProperty("SERVICE", service);
+                output.add(event);
+                return;
+            }
+        }
         Header header = layout == null ? header(line, recorded) : layout.match(line, recorded);
         boolean throwable = JavaStackTrace.isThrowable(line);
         if (header == null
                 && pending != null
-                && message.length() + line.length() < 1024 * 1024
+                && (original == null ? message.length() : original.length()) + raw.length() < 1024 * 1024
                 && (throwable
                         || line.startsWith("\t")
                         || line.startsWith(" ")
                         || line.startsWith("Caused by:")
                         || line.startsWith("Suppressed:"))) {
+            appendOriginal(message, line, raw);
             message.append('\n').append(line);
             return;
         }
@@ -152,47 +177,76 @@ final class TextLogParser {
                     .setLogger(source)
                     .setLevel(throwable ? Level.ERROR : Level.INFO);
             if (!throwable) {
-                output.add(plain.setMessage(line).create());
+                plain.setMessage(line);
+                if (raw != line) plain.setOriginalText(raw);
+                var event = plain.create();
+                if (service != null) event.setProperty("SERVICE", service);
+                output.add(event);
                 return;
             }
             header = new Header(plain, 0);
         }
+        beginOriginal(line, raw, service);
         pending = header;
         message.append(line);
     }
 
-    private void acceptJson(byte[] line, List<ChainsawLoggingEvent> output, Instant recorded) {
+    private void beginOriginal(String line, String raw, String service) {
+        pendingService = service;
+        if (line != raw) original = new StringBuilder(raw);
+    }
+
+    private void appendOriginal(CharSequence previous, String line, String raw) {
+        if (original == null && raw != line) original = new StringBuilder(previous);
+        if (original != null) original.append('\n').append(raw);
+    }
+
+    private ChainsawLoggingEvent complete(ChainsawLoggingEventBuilder builder) {
+        if (original != null) builder.setOriginalText(original.toString());
+        var event = builder.create();
+        if (pendingService != null) event.setProperty("SERVICE", pendingService);
+        original = null;
+        pendingService = null;
+        return event;
+    }
+
+    private void acceptJson(
+            byte[] line, List<ChainsawLoggingEvent> output, Instant recorded, String raw, String service) {
         journalCursor = null;
         finish(output);
-        ChainsawLoggingEvent event = jsonEntry(line, recorded);
+        // Keep the byte-array fast path for ordinary JSON. Only wrapped lines need a separate original.
+        byte[] input = raw == null ? line : raw.getBytes(StandardCharsets.UTF_8);
+        ChainsawLoggingEvent event = jsonEntry(line, recorded, input);
         if (event == null) {
-            event = new ChainsawLoggingEventBuilder()
+            var plain = new ChainsawLoggingEventBuilder()
                     .setTimestamp(recorded)
                     .setLogger(source)
                     .setLevel(Level.INFO)
-                    .setMessage(new String(line, StandardCharsets.UTF_8))
-                    .create();
+                    .setMessage(new String(line, StandardCharsets.UTF_8));
+            if (raw != null) plain.setOriginalJson(input);
+            event = plain.create();
         }
+        if (service != null) event.setProperty("SERVICE", service);
         output.add(event);
     }
 
     ChainsawLoggingEvent jsonEntry(byte[] line) {
-        return jsonEntry(line, null);
+        return jsonEntry(line, null, line);
     }
 
-    private ChainsawLoggingEvent jsonEntry(byte[] line, Instant recorded) {
+    private ChainsawLoggingEvent jsonEntry(byte[] line, Instant recorded, byte[] input) {
         try {
             if (layout != null && layout.paths != null)
-                return log4jEntry(JsonLogReader.read(line, layout.paths), line, recorded);
+                return log4jEntry(JsonLogReader.read(line, layout.paths), input, recorded);
             Map<?, ?> fields = JsonLogReader.read(line);
             if (fields.containsKey("__REALTIME_TIMESTAMP")) {
                 long micros = Long.parseLong(String.valueOf(fields.get("__REALTIME_TIMESTAMP")));
-                return journalEntry(fields, micros);
+                return journalEntry(fields, micros, input == line ? null : input);
             }
             boolean ecs = fields.containsKey("@timestamp")
                     || (!fields.containsKey("loggerName")
                             && (fields.containsKey("log.level") || fields.get("log") instanceof Map<?, ?>));
-            return ecs ? ecsEntry(fields, line, recorded) : log4jEntry(fields, line, recorded);
+            return ecs ? ecsEntry(fields, input, recorded) : log4jEntry(fields, input, recorded);
         } catch (RuntimeException invalid) {
             // Keep the original line when parsing or field conversion fails.
             return null;
@@ -278,7 +332,7 @@ final class TextLogParser {
         return builder.create();
     }
 
-    private ChainsawLoggingEvent journalEntry(Map<?, ?> fields, long micros) {
+    private ChainsawLoggingEvent journalEntry(Map<?, ?> fields, long micros, byte[] wrapped) {
         String text = fields.get("MESSAGE") instanceof String messageText ? messageText : null;
         if (text == null && fields.get("__CURSOR") instanceof String) {
             text = "[Journal message unavailable]";
@@ -293,12 +347,13 @@ final class TextLogParser {
                     case "7" -> Level.DEBUG;
                     default -> Level.INFO;
                 };
-        ChainsawLoggingEvent event = new ChainsawLoggingEventBuilder()
+        var builder = new ChainsawLoggingEventBuilder()
                 .setTimestamp(Instant.ofEpochSecond(micros / 1000000, micros % 1000000 * 1000))
                 .setLogger(source)
                 .setLevel(level)
-                .setMessage(text)
-                .create();
+                .setMessage(text);
+        if (wrapped != null) builder.setOriginalJson(wrapped);
+        var event = builder.create();
         // For manager messages UNIT identifies the subject, while _SYSTEMD_UNIT can be init.scope.
         Object unit = fields.get("USER_UNIT");
         if (unit == null) unit = fields.get("_SYSTEMD_USER_UNIT");
@@ -317,18 +372,15 @@ final class TextLogParser {
 
     void finish(List<ChainsawLoggingEvent> output) {
         if (julHeader != null) {
-            output.add(new ChainsawLoggingEventBuilder()
+            output.add(complete(new ChainsawLoggingEventBuilder()
                     .setTimestamp(julRecorded)
                     .setLogger(source)
                     .setLevel(Level.INFO)
-                    .setMessage(julHeader.line())
-                    .create());
+                    .setMessage(julHeader.line())));
             julHeader = null;
         }
         if (pending != null) {
-            var event = pending.builder()
-                    .setMessage(message.toString(), pending.bodyOffset())
-                    .create();
+            var event = complete(pending.builder().setMessage(message.toString(), pending.bodyOffset()));
             if (julLevel != null) {
                 event.setProperty("JUL_LEVEL", julLevel);
                 julLevel = null;

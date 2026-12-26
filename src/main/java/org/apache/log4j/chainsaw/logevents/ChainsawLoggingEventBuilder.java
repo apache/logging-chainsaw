@@ -32,6 +32,11 @@ public class ChainsawLoggingEventBuilder {
     String m_message;
     byte[] originalJson;
 
+    public ChainsawLoggingEventBuilder setOriginalText(String text) {
+        originalJson = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return this;
+    }
+
     public ChainsawLoggingEventBuilder setOriginalJson(byte[] line) {
         originalJson = line.clone();
         return this;
