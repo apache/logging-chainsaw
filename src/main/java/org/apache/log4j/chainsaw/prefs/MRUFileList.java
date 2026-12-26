@@ -57,6 +57,10 @@ public final class MRUFileList {
         listeners.add(listener);
     }
 
+    public void removeChangeListener(Runnable listener) {
+        listeners.remove(listener);
+    }
+
     public void opened(File file, boolean follow) {
         File path = file.toPath().toAbsolutePath().normalize().toFile();
         files.removeIf(entry -> entry.file().equals(path));

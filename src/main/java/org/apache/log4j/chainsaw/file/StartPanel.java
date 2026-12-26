@@ -27,7 +27,17 @@ public final class StartPanel extends JScrollPane {
     private final JPanel recent = new JPanel(new GridLayout(0, 1, 0, 4));
     private final JButton clear = link("Clear");
 
+    private final LogUI ui;
+    private final JournalBookmarksMenu bookmarks;
+    private final Runnable recentChanged;
+    private final java.beans.PropertyChangeListener bookmarksChanged;
+    private final JButton open;
+
     public StartPanel(LogUI ui, FileMenu files, JournalBookmarksMenu bookmarks) {
+        this.ui = ui;
+        this.bookmarks = bookmarks;
+        recentChanged = () -> showRecent(ui);
+        bookmarksChanged = e -> showBookmarks(bookmarks);
         setBorder(null);
         getVerticalScrollBar().setUnitIncrement(24);
         setHorizontalScrollBarPolicy(HORIZONTAL_SCROLLBAR_NEVER);
@@ -44,7 +54,8 @@ public final class StartPanel extends JScrollPane {
         content.add(Box.createVerticalStrut(22));
 
         var actions = new JPanel(new GridLayout(1, 3, 10, 0));
-        actions.add(source("Open file", ToolbarIcon.OPEN, files.getLog4JFileOpenAction()));
+        open = source("Open file", ToolbarIcon.OPEN, files.getLog4JFileOpenAction());
+        actions.add(open);
         actions.add(source("Docker", ToolbarIcon.CONTAINER, files.docker));
         actions.add(source("SSH", ToolbarIcon.TERMINAL, files.ssh));
         content.add(actions);
@@ -74,11 +85,6 @@ public final class StartPanel extends JScrollPane {
         content.add(heading("Recently opened", clear));
         content.add(recent);
 
-        bookmarks.addPropertyChangeListener("saved", e -> showBookmarks(bookmarks));
-        ui.recentFiles().onChange(() -> showRecent(ui));
-        showBookmarks(bookmarks);
-        showRecent(ui);
-
         var page = new JPanel(null) {
             @Override
             public Dimension getPreferredSize() {
@@ -93,6 +99,26 @@ public final class StartPanel extends JScrollPane {
         };
         page.add(content);
         setViewportView(page);
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        bookmarks.addPropertyChangeListener("saved", bookmarksChanged);
+        ui.recentFiles().onChange(recentChanged);
+        showBookmarks(bookmarks);
+        showRecent(ui);
+    }
+
+    @Override
+    public void removeNotify() {
+        bookmarks.removePropertyChangeListener("saved", bookmarksChanged);
+        ui.recentFiles().removeChangeListener(recentChanged);
+        super.removeNotify();
+    }
+
+    public void focusOpen() {
+        open.requestFocusInWindow();
     }
 
     private static Color accent() {
