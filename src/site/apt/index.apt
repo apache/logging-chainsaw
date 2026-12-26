@@ -34,7 +34,7 @@ Run a standalone archive
 
 Open a log
 
-  On the <<Start>> tab, choose <<Open file>> to follow new lines or
+  In a new tab, choose <<Open file>> to follow new lines or
   <<Open snapshot>> to read a file once. Choose <<SSH>> or <<Docker>>
   for a remote source or container. See the {{{./quicktour.html}quick tour}}
   for more options.

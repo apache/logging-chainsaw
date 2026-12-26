@@ -32,7 +32,7 @@ On macOS or Linux, run the launcher from a terminal.
 
     ./start.sh
 
-The launcher compiles the application when needed and opens the Start tab.
+The launcher compiles the application when needed and opens the source picker in a new tab.
 If you switch branches or remove source files, run mvn clean before restarting.
 
 On Windows, use the batch file described below or run from an IDE.

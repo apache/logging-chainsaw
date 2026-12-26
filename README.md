@@ -34,7 +34,7 @@ On macOS or Linux, run this command from the repository root.
 
 The first run uses Maven to compile Chainsaw and resolve its dependencies.
 Later runs reuse the build unless a source, resource or the POM is newer.
-The **Start** tab opens when Chainsaw is ready.
+Chainsaw opens with one **New Tab**.
 
 For Windows instructions, a clean build or the optional launcher scripts,
 see [HOWTOBUILD.txt](HOWTOBUILD.txt).
@@ -52,7 +52,13 @@ Click **OK** and restart Chainsaw. **Cancel** discards the pending theme change.
 
 ## Open a log
 
-Select **Open file** or drop files onto the Start tab to follow new lines.
+Select **+** or press **Ctrl+T** (**⌘T** on macOS) to open a new tab.
+Choose a source to replace the picker in that tab. Press **Ctrl+W**
+(**⌘W** on macOS) to close the selected tab and stop its reader.
+When you close the last log, Chainsaw shows a fresh picker.
+Use **Ctrl+Shift+T** (**⌘⇧T** on macOS) to toggle the logger sidebar.
+
+Select **Open file** or drop files onto the tab to follow new lines.
 Select **Open snapshot** to read a file once. Use **Open ▾** on the toolbar
 to access files, Docker and SSH from any tab.
 
@@ -71,7 +77,7 @@ bookmark names, filters, highlights and layout settings. Chainsaw stores
 search text in plain text under `~/.chainsaw/investigations`. It excludes
 log events and temporary remote commands.
 
-On **Start**, choose **Open investigation…**. Review the current bookmark
+In a new tab, choose **Open investigation…**. Review the current bookmark
 targets, select the sources you want and click **Open selected sources**.
 The preview does not start a connection.
 
@@ -88,7 +94,7 @@ the log file intact.
 
 ## Follow a Linux source over SSH
 
-Select **SSH** on Start or **File → Stream over SSH…**. Enter an SSH alias
+Select **SSH** in a new tab or **File → Stream over SSH…**. Enter an SSH alias
 or `user@host`. Select **Choose key…** if the host needs a specific identity.
 SSH must recognise the host key and authenticate without a prompt.
 
