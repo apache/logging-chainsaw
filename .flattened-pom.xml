@@ -127,12 +127,9 @@
     <chainsaw.mainclass>org.apache.log4j.chainsaw.ChainsawStarter</chainsaw.mainclass>
     <maven.compiler.target>21</maven.compiler.target>
     <minimalJavaBuildVersion>[21,)</minimalJavaBuildVersion>
-    <ChainsawReleaseManager>Robert Middleton</ChainsawReleaseManager>
     <maven.compiler.source>21</maven.compiler.source>
     <log4j.version>2.25.6</log4j.version>
     <dependency.locations.enabled>false</dependency.locations.enabled>
-    <ChainsawReleaseVersion>2.1.0</ChainsawReleaseVersion>
-    <ChainsawReleaseKey>B095DD52</ChainsawReleaseKey>
   </properties>
   <dependencies>
     <dependency>
@@ -426,9 +423,9 @@
               </moduleExcludes>
               <asciidoc>
                 <attributes>
-                  <ChainsawReleaseVersion>${ChainsawReleaseVersion}</ChainsawReleaseVersion>
-                  <ChainsawReleaseManager>${ChainsawReleaseManager}</ChainsawReleaseManager>
-                  <ChainsawReleaseKey>${ChainsawReleaseKey}</ChainsawReleaseKey>
+                  <ChainsawReleaseVersion>2.1.0</ChainsawReleaseVersion>
+                  <ChainsawReleaseManager>Robert Middleton</ChainsawReleaseManager>
+                  <ChainsawReleaseKey>B095DD52</ChainsawReleaseKey>
                 </attributes>
               </asciidoc>
             </configuration>

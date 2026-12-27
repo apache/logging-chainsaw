@@ -137,9 +137,6 @@
     <minimalJavaBuildVersion>[21,)</minimalJavaBuildVersion>
     <log4j.version>2.25.6</log4j.version>
     <dependency.locations.enabled>false</dependency.locations.enabled>
-    <ChainsawReleaseVersion>2.1.0</ChainsawReleaseVersion>
-    <ChainsawReleaseManager>Robert Middleton</ChainsawReleaseManager>
-    <ChainsawReleaseKey>B095DD52</ChainsawReleaseKey>
   </properties>
 
   <dependencies>
@@ -453,10 +450,10 @@
               </moduleExcludes>
               <asciidoc>
                 <attributes>
-                  <!-- copy any site properties wanted in asciidoc files -->
-                  <ChainsawReleaseVersion>${ChainsawReleaseVersion}</ChainsawReleaseVersion>
-                  <ChainsawReleaseManager>${ChainsawReleaseManager}</ChainsawReleaseManager>
-                  <ChainsawReleaseKey>${ChainsawReleaseKey}</ChainsawReleaseKey>
+                  <!-- The download page describes the last published release. -->
+                  <ChainsawReleaseVersion>2.1.0</ChainsawReleaseVersion>
+                  <ChainsawReleaseManager>Robert Middleton</ChainsawReleaseManager>
+                  <ChainsawReleaseKey>B095DD52</ChainsawReleaseKey>
                 </attributes>
               </asciidoc>
             </configuration>
