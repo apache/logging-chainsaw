@@ -33,6 +33,12 @@ grep -Fxq 'This product includes software developed at' NOTICE || fail "Check th
 for file in LICENSE NOTICE; do
     unzip -p "target/$name.jar" "META-INF/$file" | cmp "$file" - || fail "Check $file inside the application JAR."
 done
+unzip -p "target/$name.jar" META-INF/MANIFEST.MF | tr -d '\r' > "$work/manifest"
+grep -Fxq "Implementation-Version: ${name#apache-chainsaw-}" "$work/manifest" ||
+    fail "Check the application version in the JAR manifest."
+if grep -Eq '^ChainsawRelease(Version|Manager|Key):' "$work/manifest"; then
+    fail "Keep the website release metadata out of the application JAR."
+fi
 unzip -q "$1" -d "$work/source"
 source_dir="$work/source/$name"
 [ "$(ls -A "$work/source")" = "$name" ] || fail "Expected a single $name directory."
