@@ -15,17 +15,17 @@
  limitations under the License.
 
 -->
-<html><body><table cellspacing=0 cellpadding=0>
-<TR><TD><B>Level</B></TD><TD>%p</td></tr>
-<TR><TD><B>Logger</B><TD>%c</td></tr>
-<TR><TD><B>Time</B><TD>%d</td></tr>
-<TR><TD><B>Thread</B><TD>%t</td></tr>
-<TR><TD><B>Message</B><TD><pre>%m</pre></td></tr>
-<TR><TD><B>NDC</B><TD>%x</td></tr>
-<TR><TD><B>Class</B><TD>%C</td></tr>
-<TR><TD><B>Method</B><TD>%M</td></tr>
-<TR><TD><B>Line</B><TD>%L</td></tr>
-<TR><TD><B>File</B><TD>%F</td></tr>
-<TR><TD><B>Properties</B><TD>%properties</td></tr>
-<TR><TD><B>Throwable</B><TD><pre>%throwable</pre></td></tr>
-</table></body></html>
+<html><body style="margin: 6px 10px">
+<div><b>Level</b> &nbsp; ${level}</div>
+<div><b>Logger</b> &nbsp; ${logger}</div>
+<div><b>Time</b> &nbsp; ${time}</div>
+<div><b>Thread</b> &nbsp; ${thread}</div>
+<div><b>Message</b></div><pre>${message}</pre>
+<div><b>NDC</b> &nbsp; ${ndc}</div>
+<div><b>Class</b> &nbsp; ${class}</div>
+<div><b>Method</b> &nbsp; ${method}</div>
+<div><b>Line</b> &nbsp; ${line}</div>
+<div><b>File</b> &nbsp; ${file}</div>
+<div><b>Properties</b> &nbsp; ${properties}</div>
+<div><b>Throwable</b></div><pre>${throwable}</pre>
+</body></html>

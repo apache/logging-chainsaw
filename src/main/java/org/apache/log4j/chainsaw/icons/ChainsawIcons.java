@@ -16,7 +16,9 @@
  */
 package org.apache.log4j.chainsaw.icons;
 
+import java.awt.Image;
 import java.net.URL;
+import java.util.List;
 import javax.swing.*;
 
 /**
@@ -62,14 +64,15 @@ public class ChainsawIcons {
             ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "Zoom16.gif");
     public static final URL UNDOCKED_ICON =
             ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "ZoomIn16.gif");
-    public static final ImageIcon ICON_LOG4J =
-            new ImageIcon(ChainsawIcons.class.getClassLoader().getResource("org/apache/log4j/chainsaw/logo.png"));
+    public static final List<Image> APPLICATION_ICONS = List.of(
+            new ImageIcon(ChainsawIcons.class.getResource("chainsaw-512.png")).getImage(),
+            new ImageIcon(ChainsawIcons.class.getResource("/org/apache/log4j/chainsaw/logo.png")).getImage(),
+            new ImageIcon(ChainsawIcons.class.getResource("chainsaw-32.png")).getImage(),
+            new ImageIcon(ChainsawIcons.class.getResource("chainsaw-16.png")).getImage());
 
     public static final URL ANIM_NET_CONNECT =
             ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "channelexplorer_satellite.gif");
     public static final URL ANIM_RADIO_TOWER = ANIM_NET_CONNECT;
-    public static final URL ICON_ACTIVE_RECEIVER =
-            ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "Play16.gif");
     public static final URL ICON_HOME = ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "Home16.gif");
     public static final URL ICON_BACK = ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "Back16.gif");
     public static final URL ICON_RESTART =
@@ -77,14 +80,8 @@ public class ChainsawIcons {
     public static final URL ICON_RESTART_ALL =
             ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "Refresh16.gif");
 
-    public static final URL ICON_STOP_RECEIVER =
-            ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "Stop16.gif");
-    public static final URL ICON_NEW_RECEIVER =
-            ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "New16.gif");
-    public static final URL ICON_EDIT_RECEIVER =
-            ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "Edit16.gif");
-    public static final URL ICON_RESUME_RECEIVER = ICON_ACTIVE_RECEIVER;
-    public static final URL ICON_INACTIVE_RECEIVER = PAUSE;
+    public static final URL ICON_STOP = ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "Stop16.gif");
+    public static final URL ICON_EDIT = ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "Edit16.gif");
     public static final URL ICON_COLLAPSE =
             ChainsawIcons.class.getClassLoader().getResource(BASE_ICON_PATH + "ZoomOut16.gif");
 

@@ -1,0 +1,7 @@
+Exception in thread "main" java.lang.AssertionError: invalid state
+	at demo.Main.main(Main.java:8)
+	Suppressed: java.io.IOException: close
+		at java.base/java.io.FileInputStream.close0(Native Method)
+	Caused by: java.io.IOException: interrupted
+		at demo.Cleanup.stop(Unknown Source)
+		... 1 more

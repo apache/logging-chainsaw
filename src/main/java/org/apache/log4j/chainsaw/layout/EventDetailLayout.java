@@ -22,8 +22,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.apache.log4j.chainsaw.ChainsawConstants;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
-import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEventBuilder;
-import org.apache.log4j.chainsaw.logevents.LocationInfo;
+import org.apache.log4j.chainsaw.logevents.JavaStackTrace;
 import org.apache.logging.log4j.core.lookup.StrSubstitutor;
 
 /**
@@ -165,46 +164,6 @@ public class EventDetailLayout {
         return buf.toString();
     }
 
-    /**
-     * Takes a source event and copies it into a new LoggingEvent object
-     * and ensuring all the internal elements of the event are HTML safe
-     *
-     * @param event
-     * @return new LoggingEvent
-     */
-    private static ChainsawLoggingEvent copyForHTML(final ChainsawLoggingEvent event) {
-        ChainsawLoggingEventBuilder build = new ChainsawLoggingEventBuilder();
-        build.copyFromEvent(event);
-
-        build.setMessage(escape(event.m_message));
-        LocationInfo li = event.m_locationInfo;
-        if (li != null) {
-            li = new LocationInfo(escape(li.fileName), escape(li.className), escape(li.methodName), li.lineNumber);
-            build.setLocationInfo(li);
-        }
-
-        return build.create();
-    }
-
-    /**
-     * @param event
-     * @return
-     */
-    //    private static Hashtable<String, String> formatProperties(LoggingEvent event) {
-    //        Set keySet = event.getPropertyKeySet();
-    //        Hashtable<String, String> hashTable = new Hashtable<>();
-    //
-    //        for (Object key : keySet) {
-    //            Object value = event.getProperty(key.toString());
-    //            hashTable.put(escape(key.toString()), escape(value.toString()));
-    //        }
-    //
-    //        return hashTable;
-    //    }
-
-    /* (non-Javadoc)
-     * @see org.apache.log4j.Layout#ignoresThrowable()
-     */
     public boolean ignoresThrowable() {
         return false;
     }
@@ -218,23 +177,76 @@ public class EventDetailLayout {
      * @see org.apache.log4j.Layout#format(java.io.Writer, org.apache.log4j.spi.LoggingEvent)
      */
     public String format(final ChainsawLoggingEvent event) {
-        ChainsawLoggingEvent newEvent = copyForHTML(event);
+        return format(event, JavaStackTrace.parse(event));
+    }
 
+    public String format(ChainsawLoggingEvent event, JavaStackTrace parts) {
         Map<String, String> valuesMap = new HashMap<>();
         valuesMap.put("level", event.m_level.toString());
+        valuesMap.put(
+                "severityStyle",
+                switch (event.m_level) {
+                    case ERROR, FATAL -> "failure";
+                    case WARN -> "warning";
+                    default -> "muted";
+                });
         valuesMap.put("logger", event.m_logger);
         valuesMap.put("time", event.m_timestamp.atZone(ZoneId.systemDefault()).format(m_dateFormat));
         valuesMap.put("millisdelta", event.getProperty(ChainsawConstants.MILLIS_DELTA_COL_NAME_LOWERCASE));
         valuesMap.put("thread", event.m_threadName);
-        valuesMap.put("message", event.m_message);
+        if (m_conversionPattern.contains("${message}")) {
+            valuesMap.put("message", event.m_message);
+        }
         valuesMap.put("marker", "");
-        valuesMap.put("throwable", "");
-        StrSubstitutor sub = new StrSubstitutor(valuesMap);
-        String resolvedString = sub.replace(m_conversionPattern);
+        if (m_conversionPattern.contains("${throwable}")) {
+            valuesMap.put("throwable", parts.trace);
+        }
+        if (m_conversionPattern.contains("${properties}")) {
+            valuesMap.put("properties", event.getProperties().toString());
+            valuesMap.put("ndc", event.m_ndc);
+            var location = event.m_locationInfo;
+            valuesMap.put("class", location == null ? "" : location.className);
+            valuesMap.put("method", location == null ? "" : location.methodName);
+            valuesMap.put("file", location == null ? "" : location.fileName);
+            valuesMap.put("line", location == null ? "" : Integer.toString(location.lineNumber));
+        }
+        valuesMap.replaceAll((key, value) -> escape(value));
+        String service = event.getProperty("SERVICE");
+        valuesMap.put("service", service == null ? "" : escape(service) + " &nbsp;·&nbsp; ");
+        if (m_conversionPattern.contains("${headline}")) {
+            valuesMap.put("headline", escape(parts.message).replace("\n", "<br>"));
+        }
+        if (m_conversionPattern.contains("${summaryMessage}")) {
+            valuesMap.put("summaryMessage", summaryMessage(parts.message));
+        }
+        if (m_conversionPattern.contains("${origin}")) {
+            String logger = valuesMap.get("logger");
+            String thread = valuesMap.get("thread");
+            String origin = logger.isBlank() ? thread : thread.isBlank() ? logger : logger + " &nbsp;·&nbsp; " + thread;
+            valuesMap.put(
+                    "origin",
+                    origin.isBlank() ? "" : "<div class=\"muted\" style=\"margin-top: 6px\">" + origin + "</div>");
+        }
+        String failure = parts.original.isEmpty() || parts.original.equals(parts.cause)
+                ? ""
+                : "<div style=\"margin-top: 6px\"><b>Outer exception</b> &nbsp;" + escape(parts.original) + "</div>";
+        String cause = parts.cause.isEmpty()
+                ? ""
+                : "<div style=\"margin-top: 10px\"><span class=\"muted\">Root cause</span><br><b class=\"failure\">"
+                        + escape(parts.cause) + "</b></div>";
+        valuesMap.put("cause", cause + failure);
+        return new StrSubstitutor(valuesMap).replace(m_conversionPattern);
+    }
 
-        return resolvedString;
-        //        synchronized (patternLayout) {
-        //            return patternLayout.format(newEvent);
-        //        }
+    private static String summaryMessage(String body) {
+        if (body.isEmpty()) return "";
+        String text = body.replace("\r\n", "\n").replace('\r', '\n');
+        int firstBreak = text.indexOf('\n');
+        String title = firstBreak < 0 ? text : text.substring(0, firstBreak);
+        String headline = "<div style=\"margin-top: 10px; font-size: 120%\"><b>" + escape(title) + "</b></div>";
+        if (firstBreak < 0) return headline;
+        String rest =
+                escape(text.substring(firstBreak + 1)).replace("\n", "<br>").replace("\t", "&nbsp;&nbsp;");
+        return headline + "<div style=\"margin-top: 6px; font-family: monospace\">" + rest + "</div>";
     }
 }

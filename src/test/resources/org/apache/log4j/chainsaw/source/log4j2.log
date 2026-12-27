@@ -1,0 +1,3 @@
+2026-12-15 14:32:01,123 [pool (worker) 1] WARN  com.example.Inventory - Low stock
+2026-12-15 14:32:02.456 ERROR [http-1] com.example.Payment - Payment failed
+    order number 42

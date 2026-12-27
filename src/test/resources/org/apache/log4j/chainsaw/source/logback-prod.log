@@ -1,0 +1,5 @@
+12:34:56 [ERROR] orders.Store : retry
+java.lang.RuntimeException: save
+	at orders.Store.save(Store.java:42)
+Caused by: java.lang.IllegalStateException: offline
+	at db.Driver.connect(Driver.java:12)

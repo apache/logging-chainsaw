@@ -22,12 +22,12 @@ import java.security.CodeSource;
 import java.security.PermissionCollection;
 import java.security.Permissions;
 import java.security.Policy;
-import java.util.Locale;
+import java.util.Properties;
 import javax.swing.*;
-import org.apache.commons.configuration2.AbstractConfiguration;
 import org.apache.log4j.chainsaw.components.splash.SplashViewer;
-import org.apache.log4j.chainsaw.logui.LogUI;
+import org.apache.log4j.chainsaw.logui.ChainsawWindows;
 import org.apache.log4j.chainsaw.osx.OSXIntegration;
+import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -36,45 +36,36 @@ import org.apache.logging.log4j.core.LoggerContext;
 public class ChainsawStarter {
     private static final Logger logger = LogManager.getLogger(ChainsawStarter.class);
 
+    static void configureGraphics(String openGL, Properties settings) {
+        if (Boolean.parseBoolean(openGL)) {
+            settings.setProperty("sun.java2d.opengl", "true");
+            settings.setProperty("sun.java2d.metal", "false");
+        }
+    }
+
     /**
      * Starts Chainsaw by attaching a new instance to the Log4J main root Logger
      * via a ChainsawAppender, and activates itself
      */
     public static void main(String[] args) {
+        configureGraphics(System.getenv("CHAINSAW_OPENGL"), System.getProperties());
         if (OSXIntegration.IS_OSX) {
             System.setProperty("apple.laf.useScreenMenuBar", "true");
         }
 
         SettingsManager settingsManager = new SettingsManager();
 
-        AbstractConfiguration configuration = settingsManager.getGlobalConfiguration();
+        Settings configuration = settingsManager.getGlobalConfiguration();
         EventQueue.invokeLater(() -> {
             String lookAndFeelClassName = configuration.getString("lookAndFeelClassName");
             if (lookAndFeelClassName == null || lookAndFeelClassName.trim().isEmpty()) {
-                String osName = System.getProperty("os.name");
-                if (osName.toLowerCase(Locale.ENGLISH).startsWith("mac")) {
-                    // no need to assign look and feel
-                } else if (osName.toLowerCase(Locale.ENGLISH).startsWith("windows")) {
-                    lookAndFeelClassName = "com.sun.java.swing.plaf.windows.WindowsLookAndFeel";
-                    configuration.setProperty("lookAndFeelClassName", lookAndFeelClassName);
-                } else if (osName.toLowerCase(Locale.ENGLISH).startsWith("linux")) {
-                    lookAndFeelClassName = "com.sun.java.swing.plaf.gtk.GTKLookAndFeel";
-                    configuration.setProperty("lookAndFeelClassName", lookAndFeelClassName);
-                }
+                lookAndFeelClassName = com.formdev.flatlaf.FlatLightLaf.class.getName();
             }
 
-            if (lookAndFeelClassName != null && !(lookAndFeelClassName.trim().isEmpty())) {
-                try {
-                    UIManager.setLookAndFeel(lookAndFeelClassName);
-                } catch (Exception ex) {
-                    logger.error(ex);
-                }
-            } else {
-                try {
-                    UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-                } catch (Exception ex) {
-                    logger.error(ex);
-                }
+            try {
+                UIManager.setLookAndFeel(lookAndFeelClassName);
+            } catch (Exception ex) {
+                logger.error(ex);
             }
             createChainsawGUI(settingsManager);
         });
@@ -88,7 +79,7 @@ public class ChainsawStarter {
     public static void createChainsawGUI(SettingsManager settingsManager) {
         SplashViewer splashViewer = new SplashViewer();
 
-        AbstractConfiguration configuration = settingsManager.getGlobalConfiguration();
+        Settings configuration = settingsManager.getGlobalConfiguration();
         if (configuration.getBoolean("okToRemoveSecurityManager", false)) {
             System.setSecurityManager(null);
             // this SHOULD set the Policy/Permission stuff for any
@@ -104,12 +95,10 @@ public class ChainsawStarter {
             });
         }
 
-        final LogUI logUI = new LogUI(settingsManager);
         final LoggerContext ctx = (LoggerContext) org.apache.logging.log4j.LogManager.getContext(false);
-        logUI.chainsawAppender = ctx.getConfiguration().getAppender("chainsaw");
 
         if (configuration.getBoolean("showSplash", true)) {
-            splashViewer.showSplash(logUI);
+            splashViewer.showSplash();
         }
 
         /**
@@ -126,9 +115,13 @@ public class ChainsawStarter {
         });
 
         EventQueue.invokeLater(() -> {
-            logUI.activateViewer();
-            splashViewer.removeSplash();
-            logUI.buildChainsawLogPanel();
+            try {
+                ChainsawWindows.application(
+                                settingsManager, ctx.getConfiguration().getAppender("chainsaw"))
+                        .newWindow();
+            } finally {
+                splashViewer.removeSplash();
+            }
         });
 
         logger.info("SecurityManager is now: {}", System.getSecurityManager());

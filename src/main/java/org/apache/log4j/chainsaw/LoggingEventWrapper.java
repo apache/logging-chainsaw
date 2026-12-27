@@ -46,9 +46,43 @@ public class LoggingEventWrapper {
 
     private boolean searchMatch = false;
     // a Map of event fields to Sets of string matches (can be used to render matches differently)
-    Map eventMatches = new HashMap();
+    private Map eventMatches = Map.of();
     private LoggingEventWrapper syncWrapper;
     private boolean displayed;
+    private long retainedBytes;
+    long timelineArrival;
+
+    long retainedBytes() {
+        return retainedBytes;
+    }
+
+    void measureRetainedBytes() {
+        if (retainedBytes != 0) return;
+        // Charge two bytes per UTF-16 code unit without encoding or copying the message.
+        retainedBytes = 256L
+                + loggingEvent.originalJsonBytes()
+                + bytes(loggingEvent.m_message)
+                + bytes(loggingEvent.m_logger)
+                + bytes(loggingEvent.m_threadName)
+                + bytes(loggingEvent.m_ndc);
+        for (String item : loggingEvent.contextStack) retainedBytes += 32L + bytes(item);
+        var location = loggingEvent.m_locationInfo;
+        if (location != null) {
+            retainedBytes += bytes(location.className) + bytes(location.methodName) + bytes(location.fileName);
+        }
+        if (loggingEvent.m_mdc != null) {
+            for (var entry : loggingEvent.m_mdc.entrySet()) {
+                retainedBytes += 64L + bytes(entry.getKey()) + bytes(entry.getValue());
+            }
+        }
+        for (String key : loggingEvent.getPropertyKeySet()) {
+            retainedBytes += 64L + bytes(key) + bytes(loggingEvent.getProperty(key));
+        }
+    }
+
+    private static long bytes(String value) {
+        return value == null ? 0 : 2L * value.length();
+    }
 
     public LoggingEventWrapper(ChainsawLoggingEvent loggingEvent) {
         this.loggingEvent = loggingEvent;
@@ -57,6 +91,7 @@ public class LoggingEventWrapper {
     public LoggingEventWrapper(LoggingEventWrapper loggingEventWrapper) {
         this.loggingEvent = loggingEventWrapper.getLoggingEvent();
         this.id = loggingEventWrapper.id;
+        this.retainedBytes = loggingEventWrapper.retainedBytes;
         this.syncWrapper = loggingEventWrapper;
         loggingEventWrapper.syncWrapper = this;
     }
@@ -106,8 +141,14 @@ public class LoggingEventWrapper {
     }
 
     public void evaluateSearchRule(Rule searchRule) {
-        eventMatches.clear();
-        searchMatch = searchRule != null && searchRule.evaluate(loggingEvent, eventMatches);
+        if (searchRule == null) {
+            eventMatches = Map.of();
+            searchMatch = false;
+            return;
+        }
+        Map matches = new HashMap();
+        searchMatch = searchRule.evaluate(loggingEvent, matches);
+        eventMatches = searchMatch && !matches.isEmpty() ? matches : Map.of();
     }
 
     public Map getSearchMatches() {

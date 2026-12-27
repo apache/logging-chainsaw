@@ -16,78 +16,78 @@
  */
 package org.apache.log4j.chainsaw.prefs;
 
-import java.net.URL;
+import java.io.File;
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.EventListener;
 import java.util.List;
-import javax.swing.event.ChangeEvent;
-import javax.swing.event.ChangeListener;
-import javax.swing.event.EventListenerList;
 
-// MRU appears to stand for 'most recently used'
-public class MRUFileList {
+/** Local files only. Reading the list never checks a disk or connects to a source. */
+public final class MRUFileList {
+    private static final int LIMIT = 5;
+    private final Settings settings;
+    private final List<Entry> files = new ArrayList<>();
+    private final List<Runnable> listeners = new ArrayList<>();
 
-    private static MRUFileList log4jList = new MRUFileList();
-    private static final int DEFAULT_MRU_SIZE = 5;
+    public record Entry(File file, boolean follow) {}
 
-    private List<URL> fileList = new ArrayList<>();
-    private int size = DEFAULT_MRU_SIZE;
-
-    private static transient EventListenerList listeners = new EventListenerList();
-
-    private MRUFileList() {}
-
-    public static void addChangeListener(ChangeListener listener) {
-        listeners.add(ChangeListener.class, listener);
-    }
-
-    public static void removeChangeListener(ChangeListener listener) {
-        listeners.remove(ChangeListener.class, listener);
-    }
-
-    /**
-     * Call this method when something opens a log file, this method
-     * adds the URL to the list of known URL's, automatically
-     * rolling the list to ensure the list maintains the
-     * size property
-     *
-     * @param url
-     */
-    public void opened(URL url) {
-        // first remove any existence of the URL already, make sure we don't have dupes
-        fileList.remove(url);
-        // now make sure we obey the size property,  leaving room for 1 more to be added at the front
-        while (fileList.size() >= size) {
-            fileList.remove(fileList.size() - 1);
-        }
-        fileList.add(0, url);
-        fireChangeEvent();
-    }
-
-    private static void fireChangeEvent() {
-
-        ChangeEvent event = null;
-        EventListener[] eventListeners = listeners.getListeners(ChangeListener.class);
-        for (EventListener eventListener : eventListeners) {
-            ChangeListener listener = (ChangeListener) eventListener;
-            if (event == null) {
-                event = new ChangeEvent(MRUFileList.class);
+    public MRUFileList(Settings settings) {
+        this.settings = settings;
+        for (int i = 0; i < LIMIT; i++) {
+            String key = "recent.file." + i;
+            String value = settings.getString(key);
+            if (value == null) continue;
+            try {
+                URI uri = URI.create(value);
+                if (!"file".equals(uri.getScheme()) || uri.getAuthority() != null || uri.isOpaque()) continue;
+                Path path = Path.of(uri);
+                if (!path.isAbsolute() || !path.equals(path.normalize()) || path.getFileName() == null) continue;
+                files.add(new Entry(path.toFile(), Boolean.parseBoolean(settings.getString(key + ".follow", "true"))));
+            } catch (IllegalArgumentException invalid) {
+                // Ignore invalid or non-file URIs from an older profile.
             }
-            listener.stateChanged(event);
         }
     }
 
-    /**
-     * Returns an <b>unmodifiable</b> List of the MRU opened file list within Chainsaw
-     *
-     * @return
-     */
-    public List getMRUList() {
-        return Collections.unmodifiableList(fileList);
+    public List<Entry> entries() {
+        return List.copyOf(files);
     }
 
-    public static MRUFileList log4jMRU() {
-        return log4jList;
+    public void onChange(Runnable listener) {
+        listeners.add(listener);
+    }
+
+    public void removeChangeListener(Runnable listener) {
+        listeners.remove(listener);
+    }
+
+    public void opened(File file, boolean follow) {
+        File path = file.toPath().toAbsolutePath().normalize().toFile();
+        files.removeIf(entry -> entry.file().equals(path));
+        files.addFirst(new Entry(path, follow));
+        if (files.size() > LIMIT) files.removeLast();
+        save();
+    }
+
+    public void clear() {
+        files.clear();
+        save();
+    }
+
+    private void save() {
+        for (int i = 0; i < LIMIT; i++) {
+            String key = "recent.file." + i;
+            if (i < files.size()) {
+                Entry entry = files.get(i);
+                // The settings file uses commas as list separators.
+                settings.setProperty(
+                        key, entry.file().toPath().toUri().toASCIIString().replace(",", "%2C"));
+                settings.setProperty(key + ".follow", entry.follow());
+            } else {
+                settings.clearProperty(key);
+                settings.clearProperty(key + ".follow");
+            }
+        }
+        listeners.forEach(Runnable::run);
     }
 }

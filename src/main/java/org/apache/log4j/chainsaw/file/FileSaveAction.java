@@ -20,13 +20,15 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.io.*;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
+import java.util.concurrent.ExecutionException;
+import java.util.stream.Collectors;
 import javax.swing.*;
 import org.apache.log4j.chainsaw.LoggingEventWrapper;
 import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
 import org.apache.log4j.chainsaw.logui.LogUI;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -42,7 +44,7 @@ import org.apache.logging.log4j.Logger;
 class FileSaveAction extends AbstractAction {
     private static final Logger logger = LogManager.getLogger();
 
-    private LogUI parent;
+    private final LogUI parent;
     private JFileChooser chooser = null;
 
     /**
@@ -50,7 +52,12 @@ class FileSaveAction extends AbstractAction {
      * in order to retrieve events to save
      */
     public FileSaveAction(LogUI parent) {
+        this(parent, null);
+    }
+
+    FileSaveAction(LogUI parent, JFileChooser chooser) {
         super("Save displayed events as...");
+        this.chooser = chooser;
 
         putValue(
                 Action.ACCELERATOR_KEY,
@@ -62,69 +69,63 @@ class FileSaveAction extends AbstractAction {
         this.parent = parent;
     }
 
-    /*
-     * When the user chooses the Save action,
-     * a File chooser is presented to allow them to
-     * find an XML file to save events to.
-     *
-     * @see java.awt.event.ActionListener#actionPerformed(java.awt.event.ActionEvent)
-     */
+    @Override
     public void actionPerformed(ActionEvent e) {
-
+        var panel = parent.getCurrentLogPanel();
+        if (panel == null) {
+            return;
+        }
         if (chooser == null) {
             chooser = new JFileChooser();
+            chooser.setDialogTitle("Save displayed events as XML or ZIP");
         }
-
-        chooser.setAcceptAllFileFilterUsed(true);
-        chooser.setDialogTitle("Save displayed events (XML or .zipped XML)...");
-        chooser.showSaveDialog(parent);
-
-        File selectedFile = chooser.getSelectedFile();
-
-        if (selectedFile != null) {
-            List v = parent.getCurrentLogPanel().getFilteredEvents();
-
-            if (((v != null) && (v.size() == 0)) || (v == null)) {
-                // no events to save
-                return;
+        if (chooser.showSaveDialog(parent) != JFileChooser.APPROVE_OPTION || chooser.getSelectedFile() == null) {
+            return;
+        }
+        Path selected = chooser.getSelectedFile().toPath();
+        String name = selected.getFileName().toString().toLowerCase(Locale.ROOT);
+        Path target = name.endsWith(".zip") || name.endsWith(".xml")
+                ? selected
+                : selected.resolveSibling(selected.getFileName() + ".xml");
+        if (java.nio.file.Files.exists(target)
+                && JOptionPane.showConfirmDialog(
+                                parent,
+                                "Replace " + target + "?",
+                                "Save events",
+                                JOptionPane.YES_NO_OPTION,
+                                JOptionPane.WARNING_MESSAGE)
+                        != JOptionPane.YES_OPTION) {
+            return;
+        }
+        List<ChainsawLoggingEvent> events = panel.getFilteredEvents().stream()
+                .map(LoggingEventWrapper::getLoggingEvent)
+                .collect(Collectors.toList());
+        if (events.isEmpty()) {
+            JOptionPane.showMessageDialog(parent, "No displayed events to save.");
+            return;
+        }
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws IOException {
+                EventFile.save(target, events);
+                return null;
             }
 
-            //            XMLLayout layout = new XMLLayout();
-            //            layout.setProperties(true);
-            boolean saveAsZip =
-                    selectedFile.getName().toLowerCase(Locale.ENGLISH).endsWith(".zip");
-            Writer writer = null;
-            try {
-                if (saveAsZip) {
-                    ZipOutputStream zipOutput =
-                            new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(selectedFile)));
-                    ZipEntry entry = new ZipEntry(
-                            selectedFile
-                                            .getName()
-                                            .substring(0, selectedFile.getName().length() - ".zip".length()) + ".xml");
-                    zipOutput.putNextEntry(entry);
-                    writer = new OutputStreamWriter(zipOutput);
-                } else {
-                    writer = new BufferedWriter(new FileWriter(selectedFile));
-                }
-                for (Object aV : v) {
-                    LoggingEventWrapper loggingEventWrapper = (LoggingEventWrapper) aV;
-                    //
-                    // layout.setLocationInfo(loggingEventWrapper.getLoggingEvent().getThrowableInformation() != null);
-                    //                    writer.write(layout.format(loggingEventWrapper.getLoggingEvent()));
-                }
-            } catch (IOException ioe) {
-                logger.warn("Unable to save file", ioe);
-            } finally {
-                if (writer != null) {
-                    try {
-                        writer.flush();
-                        writer.close();
-                    } catch (IOException e1) {
-                        // ignore
-                    }
+            @Override
+            protected void done() {
+                try {
+                    get();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    logger.warn("Unable to save file", ex.getCause());
+                    JOptionPane.showMessageDialog(
+                            parent,
+                            "Cannot save " + target + ". " + ex.getCause().getMessage(),
+                            "Save events",
+                            JOptionPane.ERROR_MESSAGE);
                 }
             }
-        }
+        }.execute();
     }
 }

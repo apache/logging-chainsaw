@@ -20,6 +20,7 @@ import java.awt.*;
 import javax.swing.*;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
+import org.apache.log4j.chainsaw.ChainsawConstants;
 
 /**
  * A Table Column header renederer that displays a nice Up/Down arrow
@@ -67,8 +68,42 @@ public class SortHeaderRenderer extends DefaultTableCellRenderer {
 
         Icon icon = ascending ? ASCENDING : DECENDING;
         setIcon((col == index) ? icon : NONSORTED);
-        setText((value == null) ? "" : value.toString());
+        String name = value == null ? "" : value.toString();
+        setHorizontalAlignment(ChainsawConstants.MESSAGE_COL_NAME.equalsIgnoreCase(name) ? LEADING : CENTER);
+        setText(name);
         setBorder(UIManager.getBorder("TableHeader.cellBorder"));
+
+        if (UIManager.getLookAndFeel() instanceof com.formdev.flatlaf.FlatLaf) {
+            boolean dark = com.formdev.flatlaf.FlatLaf.isLafDark();
+            setBackground(new Color(dark ? 0x252D39 : 0xF4F6F9));
+            setForeground(new Color(dark ? 0xC5D3E5 : 0x51617B));
+            setFont(getFont().deriveFont(Font.BOLD));
+            setHorizontalAlignment(LEADING);
+            setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(dark ? 0x404C5C : 0xDCE1EA)),
+                    BorderFactory.createEmptyBorder(7, 6, 7, 4)));
+            setText(
+                    switch (name) {
+                        case "TIMESTAMP" -> "Time";
+                        case "SERVICE" -> "Service";
+                        case "LOGGER" -> "Logger";
+                        case "MESSAGE" -> "Message";
+                        case "LEVEL" -> "Level";
+                        case "MARKER" -> "Marker";
+                        case "THREAD" -> "Thread";
+                        case "THROWABLE" -> "Exception";
+                        default -> name;
+                    });
+        }
+
+        boolean compact = ChainsawConstants.LOG4J_MARKER_COL_NAME.equalsIgnoreCase(name)
+                && table != null
+                && col >= 0
+                && col < table.getColumnCount()
+                && table.getColumnModel().getColumn(col).getWidth() < getPreferredSize().width;
+        if (compact) setText("M");
+        setToolTipText(compact ? name : null);
+        getAccessibleContext().setAccessibleName(name);
 
         return this;
     }

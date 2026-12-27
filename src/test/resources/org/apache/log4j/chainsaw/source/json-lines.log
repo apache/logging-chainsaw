@@ -1,0 +1,5 @@
+{"instant":{"epochSecond":1704067200,"nanoOfSecond":123456789},"level":"ERROR","loggerName":"orders.Store","thread":"worker","message":"Über 😀\nfailed","contextMap":{"order":"42"}}
+{"@timestamp":"2024-01-01T01:00:01.123+01:00","log.level":"warn","log.logger":"orders.Api","process.thread.name":"http","message":"late","trace.id":"abc","service.name":"orders"}
+{"message":"broken"
+{"timeMillis":1704067202000,"level":"INFO","loggerName":"orders.Store","message":"back"}
+{"@timestamp":"2024-01-01T00:00:03Z","log":{"level":"error","logger":"orders.Db"},"process":{"thread":{"name":"pool"}},"service":{"name":"billing"},"trace":{"id":"def"},"message":"query failed","error":{"stack_trace":"java.lang.IllegalStateException: bad }\n\tat db.run(Db.java:1)"}}

@@ -31,26 +31,56 @@ import java.util.Set;
  */
 public class ChainsawLoggingEvent {
 
+    public enum TimeOrigin {
+        RECORDED,
+        LOCAL,
+        RECEIVED
+    }
+
+    public final TimeOrigin timeOrigin;
     public final Instant m_timestamp;
     public final Level m_level;
     public final String m_message;
+    final byte[] originalJson;
+
+    public String getOriginalMessage() {
+        return originalJson == null ? m_message : new String(originalJson, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    public int originalJsonBytes() {
+        return originalJson == null ? 0 : originalJson.length;
+    }
+
+    final int messageBodyOffset;
     public final String m_threadName;
     public final String m_logger;
     public final LocationInfo m_locationInfo;
     public final String m_ndc;
+    public final String contextOrigin;
+    public final java.util.List<String> contextStack;
     public final Map<String, String> m_mdc;
     private Map<String, String> m_properties;
 
     ChainsawLoggingEvent(ChainsawLoggingEventBuilder b) {
-        m_timestamp = b.m_timestamp;
+        timeOrigin = b.m_timestamp == null ? TimeOrigin.RECEIVED : b.timeOrigin;
+        m_timestamp = b.m_timestamp == null ? Instant.now() : b.m_timestamp;
         m_level = b.m_level;
         m_message = b.m_message;
+        originalJson = b.originalJson;
+        messageBodyOffset = b.messageBodyOffset;
         m_threadName = b.m_threadName;
         m_logger = b.m_logger;
         m_locationInfo = b.m_locationInfo;
         m_ndc = b.m_ndc;
+        contextStack = b.contextStack;
+        contextOrigin = b.contextOrigin;
         m_mdc = b.m_mdc;
         m_properties = new HashMap<>();
+    }
+
+    /** Text for the message column. Keep the complete input for rules, details and export. */
+    public String getMessageBody() {
+        return messageBodyOffset == 0 ? m_message : m_message.substring(messageBodyOffset);
     }
 
     public void setProperty(String name, String value) {

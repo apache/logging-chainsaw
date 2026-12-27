@@ -16,10 +16,13 @@
  */
 package org.apache.log4j.chainsaw;
 
+import com.formdev.flatlaf.FlatDarkLaf;
+import com.formdev.flatlaf.FlatLightLaf;
 import java.awt.*;
+import java.awt.event.HierarchyEvent;
 import java.util.Dictionary;
-import java.util.Enumeration;
 import java.util.Hashtable;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import javax.swing.*;
 import javax.swing.tree.DefaultMutableTreeNode;
@@ -42,17 +45,27 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
     private JTextField toolTipDisplayMillis;
     private JTextField cyclicBufferSize;
     private GeneralAllPrefPanel generalAllPrefPanel;
+    private VisualsPrefPanel visualsPanel;
 
     public ApplicationPreferenceModelPanel(
             SettingsManager settingsManager, ApplicationPreferenceModel applicationPreferenceModel) {
         this.applicationPreferenceModel = applicationPreferenceModel;
         initComponents();
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+                visualsPanel.restoreTheme();
+            }
+        });
         getOkButton().addActionListener(e -> {
+            visualsPanel.saveTheme();
             settingsManager.saveGlobalSettings();
             hidePanel();
         });
 
-        getCancelButton().addActionListener(e -> hidePanel());
+        getCancelButton().addActionListener(e -> {
+            visualsPanel.restoreTheme();
+            hidePanel();
+        });
     }
 
     /* (non-Javadoc)
@@ -65,7 +78,8 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
         generalAllPrefPanel = new GeneralAllPrefPanel();
         DefaultMutableTreeNode general = new DefaultMutableTreeNode(generalAllPrefPanel);
 
-        DefaultMutableTreeNode visuals = new DefaultMutableTreeNode(new VisualsPrefPanel());
+        visualsPanel = new VisualsPrefPanel();
+        DefaultMutableTreeNode visuals = new DefaultMutableTreeNode(visualsPanel);
 
         rootNode.add(general);
         rootNode.add(visuals);
@@ -78,32 +92,10 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
         private final JRadioButton bottomPlacement = new JRadioButton(" Bottom         ");
         private final JCheckBox statusBar = new JCheckBox(" Show Status bar ");
         private final JCheckBox toolBar = new JCheckBox(" Show Toolbar ");
-        private final JCheckBox receivers = new JCheckBox(" Show Receivers ");
-        private UIManager.LookAndFeelInfo[] lookAndFeels = UIManager.getInstalledLookAndFeels();
         private final ButtonGroup lookAndFeelGroup = new ButtonGroup();
 
         private VisualsPrefPanel() {
             super("Visuals");
-
-            // Nimbus has major issues with colors in tables..just remove it from the list..
-            // only use this if nimbus was found..
-            UIManager.LookAndFeelInfo[] newLookAndFeels = new UIManager.LookAndFeelInfo[lookAndFeels.length];
-            boolean useNewLookAndFeels = false;
-            int j = 0;
-            for (UIManager.LookAndFeelInfo lookAndFeel : lookAndFeels) {
-                if (lookAndFeel.getClassName().toLowerCase(Locale.ENGLISH).contains("nimbus")) {
-                    useNewLookAndFeels = true;
-                } else {
-                    newLookAndFeels[j++] = lookAndFeel;
-                }
-            }
-            if (useNewLookAndFeels) {
-                UIManager.LookAndFeelInfo[] replacedLookAndFeels =
-                        new UIManager.LookAndFeelInfo[lookAndFeels.length - 1];
-                System.arraycopy(newLookAndFeels, 0, replacedLookAndFeels, 0, newLookAndFeels.length - 1);
-                lookAndFeels = replacedLookAndFeels;
-            }
-
             setupComponents();
             setupListeners();
             updateModel();
@@ -119,8 +111,6 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
             statusBar.addActionListener(e -> applicationPreferenceModel.setStatusBarVisible(statusBar.isSelected()));
 
             toolBar.addActionListener(e -> applicationPreferenceModel.setToolbarVisible(toolBar.isSelected()));
-
-            receivers.addActionListener(e -> applicationPreferenceModel.setReceiversVisible(receivers.isSelected()));
 
             //            uncommittedPreferenceModel.addPropertyChangeListener(
             //                "tabPlacement",
@@ -139,28 +129,6 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
             //                "toolbar",
             //                evt -> toolBar.setSelected((Boolean) evt.getNewValue()));
             //
-            //            uncommittedPreferenceModel.addPropertyChangeListener(
-            //                "receivers",
-            //                evt -> receivers.setSelected(
-            //                    (Boolean) evt.getNewValue()));
-            //
-            //            uncommittedPreferenceModel.addPropertyChangeListener(
-            //                "lookAndFeelClassName",
-            //                evt -> {
-            //                    String lf = evt.getNewValue().toString();
-            //
-            //                    Enumeration enumeration = lookAndFeelGroup.getElements();
-            //
-            //                    while (enumeration.hasMoreElements()) {
-            //                        JRadioButton button = (JRadioButton) enumeration.nextElement();
-            //
-            //                        if (button.getName() != null && button.getName().equals(lf)) {
-            //                            button.setSelected(true);
-            //
-            //                            break;
-            //                        }
-            //                    }
-            //                });
         }
 
         /**
@@ -193,36 +161,56 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
 
             add(tabPlacementBox);
             add(statusBar);
-            add(receivers);
             add(toolBar);
 
-            JPanel lfPanel = new JPanel();
-            lfPanel.setLayout(new BoxLayout(lfPanel, BoxLayout.Y_AXIS));
+            JPanel lfPanel = new JPanel(new GridLayout(0, 2));
             lfPanel.setBorder(BorderFactory.createTitledBorder(" Look & Feel "));
-
-            for (final UIManager.LookAndFeelInfo lfInfo : lookAndFeels) {
-                final JRadioButton lfItem = new JRadioButton(" " + lfInfo.getName() + " ");
-                lfItem.setName(lfInfo.getClassName());
-                lfItem.addActionListener(
-                        e -> applicationPreferenceModel.setLookAndFeelClassName(lfInfo.getClassName()));
-                lookAndFeelGroup.add(lfItem);
-                lfPanel.add(lfItem);
+            var themes = new LinkedHashMap<String, String>();
+            themes.put(FlatLightLaf.class.getName(), "FlatLaf Light");
+            themes.put(FlatDarkLaf.class.getName(), "FlatLaf Dark");
+            // Nimbus has issues with table colors.
+            for (var info : UIManager.getInstalledLookAndFeels()) {
+                if (!info.getClassName().toLowerCase(Locale.ENGLISH).contains("nimbus")) {
+                    themes.putIfAbsent(info.getClassName(), info.getName());
+                }
             }
-
             try {
-                final Class gtkLF = Class.forName("com.sun.java.swing.plaf.gtk.GTKLookAndFeel");
-                final JRadioButton lfIGTK = new JRadioButton(" GTK+ 2.0 ");
-                lfIGTK.addActionListener(e -> applicationPreferenceModel.setLookAndFeelClassName(gtkLF.getName()));
-                lookAndFeelGroup.add(lfIGTK);
-                lfPanel.add(lfIGTK);
-            } catch (Exception e) {
-                logger.debug("Can't find new GTK L&F, might be Windows, or <JDK1.4.2");
+                var gtk = Class.forName("com.sun.java.swing.plaf.gtk.GTKLookAndFeel");
+                themes.putIfAbsent(gtk.getName(), "GTK+ 2.0");
+            } catch (ClassNotFoundException ignored) {
+                // GTK is not included in every runtime.
             }
-
+            String system = UIManager.getSystemLookAndFeelClassName();
+            themes.putIfAbsent(system, "System");
+            themes.forEach((className, label) -> {
+                var button = new JRadioButton(label);
+                button.setActionCommand(className);
+                lookAndFeelGroup.add(button);
+                lfPanel.add(button);
+            });
             add(lfPanel);
+            add(new JLabel("Restart Chainsaw to apply the selected theme."));
+        }
 
-            add(new JLabel("<html>Look and Feel change will apply the next time you start Chainsaw.<br>"
-                    + "If this value is not set, the default L&F of your system is used.</html>"));
+        private void saveTheme() {
+            var selected = lookAndFeelGroup.getSelection();
+            if (selected != null) {
+                applicationPreferenceModel.setLookAndFeelClassName(selected.getActionCommand());
+            }
+        }
+
+        private void restoreTheme() {
+            String saved = applicationPreferenceModel.getLookAndFeelClassName();
+            if (saved.isBlank()) saved = UIManager.getLookAndFeel().getClass().getName();
+            lookAndFeelGroup.clearSelection();
+            var buttons = lookAndFeelGroup.getElements();
+            while (buttons.hasMoreElements()) {
+                var button = buttons.nextElement();
+                if (button.getActionCommand().equals(saved)) {
+                    button.setSelected(true);
+                    break;
+                }
+            }
         }
 
         private void configureTabPlacement(int value) {
@@ -244,17 +232,9 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
 
         public void updateModel() {
             statusBar.setSelected(applicationPreferenceModel.isStatusBarVisible());
-            receivers.setSelected(applicationPreferenceModel.isReceiversVisible());
             toolBar.setSelected(applicationPreferenceModel.isToolbarVisible());
             configureTabPlacement(applicationPreferenceModel.getTabPlacement());
-            Enumeration e = lookAndFeelGroup.getElements();
-            while (e.hasMoreElements()) {
-                JRadioButton radioButton = (JRadioButton) e.nextElement();
-                if (radioButton.getText().equals(applicationPreferenceModel.getLookAndFeelClassName())) {
-                    radioButton.setSelected(true);
-                    break;
-                }
-            }
+            restoreTheme();
         }
     }
 
@@ -335,14 +315,14 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
         private void setupListeners() {
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.SHOW_SPLASH)) {
-                    boolean value = (Boolean) evt.getPropertyValue();
+                    boolean value = (Boolean) evt.getNewValue();
                     showSplash.setSelected(value);
                 }
             });
 
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.RESPONSIVENESS)) {
-                    int value = (Integer) evt.getPropertyValue();
+                    int value = (Integer) evt.getNewValue();
                     if (value >= 1000) {
                         int newValue = (value - 750) / 1000;
                         logger.debug("Adjusting old Responsiveness value from {} to {}", value, newValue);
@@ -355,19 +335,19 @@ public class ApplicationPreferenceModelPanel extends AbstractPreferencePanel {
 
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.TOOL_TIP_DISPLAY_MILLIS)) {
-                    toolTipDisplayMillis.setText(evt.getPropertyValue().toString());
+                    toolTipDisplayMillis.setText(evt.getNewValue().toString());
                 }
             });
 
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.CYCLIC_BUFFER_SIZE)) {
-                    cyclicBufferSize.setText(evt.getPropertyValue().toString());
+                    cyclicBufferSize.setText(evt.getNewValue().toString());
                 }
             });
 
             applicationPreferenceModel.addEventListener(evt -> {
                 if (evt.getPropertyName().equals(ApplicationPreferenceModel.CONFIRM_EXIT)) {
-                    boolean value = (Boolean) evt.getPropertyValue();
+                    boolean value = (Boolean) evt.getNewValue();
                     confirmExit.setSelected(value);
                 }
             });

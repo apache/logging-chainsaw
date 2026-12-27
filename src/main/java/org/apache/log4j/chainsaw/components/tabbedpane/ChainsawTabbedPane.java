@@ -16,19 +16,9 @@
  */
 package org.apache.log4j.chainsaw.components.tabbedpane;
 
-import com.owlike.genson.Genson;
 import java.awt.*;
-import java.io.File;
-import java.io.FileWriter;
-import java.io.IOException;
-import java.nio.file.Files;
 import javax.swing.*;
-import org.apache.log4j.chainsaw.prefs.LoadSettingsEvent;
-import org.apache.log4j.chainsaw.prefs.SaveSettingsEvent;
-import org.apache.log4j.chainsaw.prefs.SettingsListener;
-import org.apache.log4j.chainsaw.prefs.SettingsManager;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
 
 /**
  * The only reason this class is needed is because
@@ -48,20 +38,71 @@ import org.apache.logging.log4j.Logger;
  * @author Paul Smith &lt;psmith@apache.org&gt;
  * @author Scott Deboy &lt;sdeboy@apache.org&gt;
  */
-public class ChainsawTabbedPane extends JTabbedPane implements SettingsListener {
-    private static Logger logger = LogManager.getLogger(ChainsawTabbedPane.class);
-    public SavableTabSetting tabSetting;
-    public static final String WELCOME_TAB = "Welcome";
-    public static final String ZEROCONF = "Zeroconf";
+public class ChainsawTabbedPane extends JTabbedPane {
+    private java.util.function.Consumer<Component> closeHandler;
+    private final JButton plus = new JButton("+");
 
-    /**
-     * Returns true if this TabbedPane has an instance of the WelcomePanel
-     * in it
-     *
-     * @return true/false
-     */
-    public boolean containsWelcomePanel() {
-        return indexOfTab("Welcome") > -1;
+    public void configureTabs(java.util.function.Consumer<Component> handler, Runnable newTab) {
+        closeHandler = handler;
+        plus.getAccessibleContext().setAccessibleName("New Tab");
+        plus.setToolTipText("New Tab");
+        plus.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 8));
+        plus.setContentAreaFilled(false);
+        plus.addActionListener(e -> newTab.run());
+        addChangeListener(e -> {
+            int index = getSelectedIndex();
+            if (index >= 0 && getSelectedComponent() instanceof LogPanel && getIconAt(index) != null) {
+                setIconAt(index, null);
+            }
+        });
+    }
+
+    @Override
+    public void setIconAt(int index, Icon icon) {
+        super.setIconAt(index, icon);
+        if (getTabComponentAt(index) instanceof JPanel header && header.getComponent(0) instanceof JLabel label) {
+            label.setIcon(icon);
+        }
+    }
+
+    @Override
+    public void insertTab(String title, Icon icon, Component component, String tip, int index) {
+        super.insertTab(title, icon, component, tip, index);
+        if (closeHandler == null) return;
+        var header = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 3, 0));
+        header.setOpaque(false);
+        // Aqua gives tab headers a fixed height, even with custom controls.
+        int padding = "Aqua".equals(UIManager.getLookAndFeel().getID()) ? 0 : 4;
+        header.setBorder(BorderFactory.createEmptyBorder(padding, 6, padding, 4));
+        var label = new JLabel(title, icon, JLabel.LEADING);
+        header.add(label);
+        var close = new JButton("×");
+        close.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
+        close.setContentAreaFilled(false);
+        close.setToolTipText("Close " + title);
+        close.getAccessibleContext().setAccessibleName(close.getToolTipText());
+        close.addActionListener(e -> closeHandler.accept(component));
+        header.add(close);
+        setTabComponentAt(index, header);
+        if (component instanceof LogPanel panel) panel.onCloseWindow(() -> closeHandler.accept(panel));
+        updateHeaderControls();
+    }
+
+    @Override
+    public void removeTabAt(int index) {
+        super.removeTabAt(index);
+        updateHeaderControls();
+    }
+
+    private void updateHeaderControls() {
+        if (closeHandler == null) return;
+        var old = plus.getParent();
+        if (getTabCount() == 0) {
+            if (old != null) old.remove(plus);
+        } else if (getTabComponentAt(getTabCount() - 1) instanceof JPanel last && last != old) {
+            last.add(plus);
+            revalidate();
+        }
     }
 
     /**
@@ -78,11 +119,13 @@ public class ChainsawTabbedPane extends JTabbedPane implements SettingsListener 
      * @param component
      */
     public void addANewTab(String name, JComponent component, Icon icon, boolean switchToTab) {
-        super.insertTab(name, icon, component, null, getTabCount());
+        insertTab(name, icon, component, null, getTabCount());
 
         super.fireStateChanged();
         if (!"chainsaw-log".equals(name) && switchToTab) {
-            EventQueue.invokeLater(() -> setSelectedTab(getTabCount() - 1));
+            EventQueue.invokeLater(() -> {
+                if (indexOfComponent(component) >= 0) setSelectedComponent(component);
+            });
         }
     }
 
@@ -97,84 +140,12 @@ public class ChainsawTabbedPane extends JTabbedPane implements SettingsListener 
     }
 
     public void addANewTab(String name, JComponent component, Icon icon, String tooltip) {
-        super.insertTab(name, icon, component, tooltip, getTabCount());
+        insertTab(name, icon, component, tooltip, getTabCount());
         super.fireStateChanged();
     }
 
     public void remove(Component component) {
         super.remove(component);
         super.fireStateChanged();
-    }
-
-    /**
-     * Saves the state of the currently active tabs to an XML file.
-     * Only considers the Welcome, Drag and Drop and chainsaw-log
-     * panels as they are the panel which are always running. Saves
-     * whether they are hidden or not....
-     */
-    public void saveSettings(SaveSettingsEvent event) {
-        File file = new File(SettingsManager.getSettingsDirectory(), "tab-settings.json");
-
-        int count = super.getTabCount();
-        String title;
-
-        SavableTabSetting setting = new SavableTabSetting();
-        for (int i = 0; i < count; i++) {
-            title = super.getTitleAt(i);
-            switch (title) {
-                case WELCOME_TAB:
-                    setting.setWelcome(true);
-                    break;
-                case "chainsaw-log":
-                    setting.setChainsawLog(true);
-                    break;
-                case ZEROCONF:
-                    setting.setZeroconf(true);
-                    break;
-            }
-        }
-
-        Genson genson = new Genson();
-        String serialize = genson.serialize(setting);
-
-        try (FileWriter writer = new FileWriter(file)) {
-            writer.write(serialize);
-        } catch (Exception e) {
-            logger.error("Could not write to tab-settings.json", e);
-            try {
-                Files.deleteIfExists(file.toPath());
-            } catch (IOException ex) {
-                logger.error("Could not clean up file tab-settings.json", ex);
-            }
-        }
-    }
-
-    /**
-     * Loads the saved tab setting by reading the XML file.
-     * If the file doesn't exist, all three panels should be
-     * shown as the default setting....
-     */
-    public void loadSettings(LoadSettingsEvent event) {
-        File file = new File(SettingsManager.getSettingsDirectory(), "tab-settings.json");
-        Genson genson = new Genson();
-
-        try {
-            if (file.exists()) {
-                String json = Files.readAllLines(file.toPath()).get(0);
-                tabSetting = genson.deserialize(json, SavableTabSetting.class);
-            } else {
-                tabSetting = new SavableTabSetting();
-                tabSetting.setWelcome(true);
-                tabSetting.setChainsawLog(true);
-                tabSetting.setZeroconf(true);
-            }
-        } catch (Exception e) {
-            logger.error("Could not read from tab-settings.json", e);
-            try {
-                Files.deleteIfExists(file.toPath());
-            } catch (IOException ex) {
-                logger.error("Could not clean up file tab-settings.json", ex);
-            }
-        }
     }
 }

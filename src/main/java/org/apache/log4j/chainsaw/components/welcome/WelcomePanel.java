@@ -22,77 +22,49 @@ import java.net.URL;
 import java.util.Stack;
 import javax.swing.*;
 import javax.swing.event.HyperlinkEvent;
-import org.apache.log4j.chainsaw.ChainsawConstants;
 import org.apache.log4j.chainsaw.JTextComponentFormatter;
 import org.apache.log4j.chainsaw.components.elements.SmallButton;
 import org.apache.log4j.chainsaw.icons.ChainsawIcons;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-/**
- * An initial Welcome Panel that is used when Chainsaw starts up, can displays
- * a HTML pages based on URLs.
- *
- * @author Paul Smith
- * @author Scott Deboy &lt;sdeboy@apache.org&gt;
- */
+/** Native start tab with a separate card for links from Help. */
 public class WelcomePanel extends JPanel {
-    private Logger logger = LogManager.getLogger(WelcomePanel.class);
-
-    private Stack<URL> urlStack = new Stack<>();
+    private final Logger logger = LogManager.getLogger(WelcomePanel.class);
+    private final Stack<URL> urlStack = new Stack<>();
     private final JEditorPane textInfo = new JEditorPane();
     private final URLToolbar urlToolbar = new URLToolbar();
+    private final CardLayout cards = new CardLayout();
 
-    public WelcomePanel() {
-        super(new BorderLayout());
-        setBackground(Color.white);
-        add(urlToolbar, BorderLayout.NORTH);
-
-        URL helpURL = ChainsawConstants.WELCOME_URL;
-
-        if (helpURL != null) {
-            textInfo.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
-
-            JScrollPane pane = new JScrollPane(textInfo);
-            pane.setBorder(null);
-            add(pane, BorderLayout.CENTER);
-
-            try {
-                textInfo.setEditable(false);
-                textInfo.setPreferredSize(new Dimension(320, 240));
-                textInfo.setPage(helpURL);
-                JTextComponentFormatter.applySystemFontAndSize(textInfo);
-                textInfo.addHyperlinkListener(e -> {
-                    if (e.getEventType() == HyperlinkEvent.EventType.ACTIVATED) {
-                        urlStack.add(textInfo.getPage());
-
-                        try {
-                            textInfo.setPage(e.getURL());
-                            urlToolbar.updateToolbar();
-                        } catch (IOException e1) {
-                            e1.printStackTrace();
-                        }
-                    }
-                });
-            } catch (Exception e) {
-                logger.error(e, e);
-            }
-        }
+    public WelcomePanel(JComponent start) {
+        setLayout(cards);
+        add(start, "start");
+        var help = new JPanel(new BorderLayout());
+        help.add(urlToolbar, BorderLayout.NORTH);
+        help.add(new JScrollPane(textInfo));
+        add(help, "help");
+        textInfo.setEditable(false);
+        textInfo.getAccessibleContext().setAccessibleName("Help");
+        textInfo.addHyperlinkListener(e -> {
+            if (e.getEventType() == HyperlinkEvent.EventType.ACTIVATED && e.getURL() != null) setURL(e.getURL());
+        });
     }
 
-    public void setURL(final URL url) {
-        SwingUtilities.invokeLater(() -> {
-            try {
-                urlStack.push(textInfo.getPage());
-                textInfo.setPage(url);
-                // not all pages displayed in the Welcome Panel are html-based (example receiver config is an xml
-                // file)..
-                JTextComponentFormatter.applySystemFontAndSize(textInfo);
-                urlToolbar.updateToolbar();
-            } catch (IOException e) {
-                logger.error(e, e);
-            }
-        });
+    public void setURL(URL url) {
+        URL previous = textInfo.getPage();
+        if (previous != null) urlStack.push(previous);
+        showHelp(url);
+    }
+
+    private void showHelp(URL url) {
+        try {
+            textInfo.setPage(url);
+            JTextComponentFormatter.applySystemFontAndSize(textInfo);
+            urlToolbar.updateToolbar();
+            cards.show(this, "help");
+        } catch (IOException e) {
+            logger.error(e, e);
+        }
     }
 
     private class URLToolbar extends JToolBar {
@@ -104,7 +76,7 @@ public class WelcomePanel extends JPanel {
             JButton home = new SmallButton.Builder()
                     .iconUrl(ChainsawIcons.ICON_HOME)
                     .action(() -> {
-                        setURL(ChainsawConstants.WELCOME_URL);
+                        cards.show(WelcomePanel.this, "start");
                         urlStack.clear();
                     })
                     .shortDescription("Home")
@@ -123,7 +95,7 @@ public class WelcomePanel extends JPanel {
                             return;
                         }
 
-                        setURL(urlStack.pop());
+                        showHelp(urlStack.pop());
                     })
                     .build();
 

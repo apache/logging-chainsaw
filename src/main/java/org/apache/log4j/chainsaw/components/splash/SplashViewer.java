@@ -16,22 +16,23 @@
  */
 package org.apache.log4j.chainsaw.components.splash;
 
-import java.awt.*;
 import org.apache.log4j.chainsaw.helper.SwingHelper;
 
 public class SplashViewer {
     private ChainsawSplash splash;
 
-    public void showSplash(Frame owner) {
-        splash = new ChainsawSplash(owner);
+    public void showSplash() {
+        // A window owned by the viewer can reappear when macOS activates the main frame.
+        removeSplash();
+        splash = new ChainsawSplash();
         SwingHelper.centerOnScreen(splash);
         splash.setVisible(true);
     }
 
     public void removeSplash() {
         if (splash != null) {
-            splash.setVisible(false);
             splash.dispose();
+            splash = null;
         }
     }
 }

@@ -36,7 +36,6 @@
     <menu name="About Chainsaw">
       <item name="Introduction" href="/index.html"/>
 	  <item name="Quick Tour" href="/quicktour.html" />
-	  <item name="Zeroconf" href="/zeroconf.html" />
 	  <item name="Roadmap" href="/roadmap.html"/>
 	  <item name="JavaDoc" href="/apidocs/index.html"/>
    </menu>

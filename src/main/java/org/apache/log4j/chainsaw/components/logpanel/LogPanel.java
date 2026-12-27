@@ -35,7 +35,6 @@ import javax.swing.event.*;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableColumnModel;
-import javax.swing.text.Document;
 import org.apache.log4j.chainsaw.*;
 import org.apache.log4j.chainsaw.color.ColorPanel;
 import org.apache.log4j.chainsaw.color.RuleColorizer;
@@ -51,10 +50,10 @@ import org.apache.log4j.chainsaw.layout.DefaultLayoutFactory;
 import org.apache.log4j.chainsaw.layout.EventDetailLayout;
 import org.apache.log4j.chainsaw.layout.LayoutEditorPane;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
+import org.apache.log4j.chainsaw.logevents.ContextField;
 import org.apache.log4j.chainsaw.logevents.Level;
-import org.apache.log4j.chainsaw.prefs.Profileable;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
-import org.apache.log4j.chainsaw.receiver.ChainsawReceiver;
+import org.apache.log4j.chainsaw.source.TextLogSource;
 import org.apache.log4j.helpers.Constants;
 import org.apache.log4j.rule.ColorRule;
 import org.apache.log4j.rule.ExpressionRule;
@@ -119,17 +118,33 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
     private ColorPanel colorPanel;
     private final JFrame colorFrame = new JFrame();
     private final JFrame undockedFrame;
+    private JDialog layoutEditorDialog;
+    private Runnable closeWindow = this::dock;
+
+    public void onCloseWindow(Runnable close) {
+        closeWindow = close;
+        undockedFrame
+                .getRootPane()
+                .registerKeyboardAction(
+                        e -> close.run(),
+                        KeyStroke.getKeyStroke(
+                                java.awt.event.KeyEvent.VK_W,
+                                Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()),
+                        JComponent.WHEN_IN_FOCUSED_WINDOW);
+    }
+
     private final DockablePanel externalPanel;
     private final Action dockingAction;
     private final JToolBar undockedToolbar;
     private JSortTable table = null;
     private TableColorizingRenderer renderer = null;
-    private EventContainer tableModel = null;
+    private ChainsawCyclicBufferTableModel tableModel = null;
     private final JEditorPane detail;
-    private final JSplitPane lowerPanel;
+    private final DetailView detailView;
+    private final LogSplitPane lowerPanel;
     private final DetailPaneUpdater detailPaneUpdater;
     private final JPanel detailPanel = new JPanel(new BorderLayout());
-    private final JSplitPane nameTreeAndMainPanelSplit;
+    private final LogSplitPane nameTreeAndMainPanelSplit;
     private final LoggerNameTreePanel logTreePanel;
     private final LogPanelPreferenceModel logPanelPreferenceModel;
     private final ApplicationPreferenceModel applicationPreferenceModel;
@@ -142,7 +157,12 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
     private final EventDetailLayout detailLayout = new EventDetailLayout();
     private Point currentPoint;
     private JTable currentTable;
-    private Rule findRule;
+    private final PanelSearch search = new PanelSearch();
+    private PanelSearch.Query findRule;
+    private PanelSearch.Query refineRule;
+    private PanelSearch.Query requestedFind;
+    private PanelSearch.Query requestedRefine;
+    private int navigation;
     private String currentFindRuleText;
     private Rule findMarkerRule;
     private final int dividerSize;
@@ -151,22 +171,27 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
     private AutoFilterComboBox filterCombo;
     private AutoFilterComboBox findCombo;
     private JScrollPane eventsPane;
+    private boolean scrollPending;
     private int currentSearchMatchCount;
     private Rule clearTableExpressionRule;
-    private EventContainer searchModel;
+    private ChainsawCyclicBufferTableModel searchModel;
     private JSortTable searchTable = null;
     private TableColorizingRenderer searchRenderer;
     private ToggleToolTips mainToggleToolTips;
     private ToggleToolTips searchToggleToolTips;
-    private JScrollPane detailPane;
+    private final JPanel detailContent = new JPanel(new BorderLayout());
     private JScrollPane searchPane;
     // only one tableCellEditor, shared by both tables
     private TableCellEditor markerCellEditor;
     private JToolBar detailToolbar;
+    private final JComboBox<LogSplitPane.Placement> placement = new JComboBox<>(LogSplitPane.Placement.values());
     private boolean searchResultsDisplayed;
     private ColorizedEventAndSearchMatchThumbnail colorizedEventAndSearchMatchThumbnail;
     private EventTimeDeltaMatchThumbnail eventTimeDeltaMatchThumbnail;
-    private ChainsawReceiver receiver;
+    private TextLogSource source;
+    private final JLabel retentionWarning = new JLabel();
+    private final SourceBar sourceBar = new SourceBar();
+    private ChainsawEventBatchListener batchListener;
     private Map<String, RuleColorizer> allColorizers;
 
     /**
@@ -187,9 +212,9 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         this.identifier = identifier;
         this.applicationPreferenceModel = applicationPreferenceModel;
-        logPanelPreferenceModel = new LogPanelPreferenceModel(settingsManager.getSettingsForReceiverTab(identifier));
+        logPanelPreferenceModel = new LogPanelPreferenceModel(settingsManager.getTabSettings(identifier));
         this.statusBar = statusBar;
-        this.currentColorizer = globalRuleColorizer;
+        this.currentColorizer = new RuleColorizer();
         this.globalColorizer = globalRuleColorizer;
         this.allColorizers = allColorizers;
         logger.debug("creating logpanel for {}", identifier);
@@ -246,7 +271,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         undockedFrame.addWindowListener(new WindowAdapter() {
             public void windowClosing(WindowEvent e) {
-                dock();
+                closeWindow.run();
             }
         });
 
@@ -254,11 +279,10 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         externalPanel.add(undockedToolbar, BorderLayout.NORTH);
         undockedFrame.getContentPane().add(externalPanel);
         undockedFrame.setSize(new Dimension(1024, 768));
-        undockedFrame.pack();
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.SCROLL_TO_BOTTOM)) {
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 if (value) {
                     scrollToBottom();
                 }
@@ -273,12 +297,12 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          * format changes
          */
         final JPopupMenu dateFormatChangePopup = new JPopupMenu();
-        final JRadioButtonMenuItem isoButton = new JRadioButtonMenuItem(new AbstractAction("Use ISO8601Format") {
+        final JRadioButtonMenuItem isoButton = new JRadioButtonMenuItem(new AbstractAction("Date and time") {
             public void actionPerformed(ActionEvent e) {
                 logPanelPreferenceModel.setDateFormatPattern("ISO8601");
             }
         });
-        final JRadioButtonMenuItem simpleTimeButton = new JRadioButtonMenuItem(new AbstractAction("Use simple time") {
+        final JRadioButtonMenuItem simpleTimeButton = new JRadioButtonMenuItem(new AbstractAction("Time only") {
             public void actionPerformed(ActionEvent e) {
                 logPanelPreferenceModel.setDateFormatPattern("HH:mm:ss");
             }
@@ -307,7 +331,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          */
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.WRAP_MSG)) {
-                boolean wrap = (Boolean) evt.getPropertyValue();
+                boolean wrap = (Boolean) evt.getNewValue();
                 renderer.setWrapMessage(wrap);
                 table.tableChanged(new TableModelEvent(tableModel));
                 searchRenderer.setWrapMessage(wrap);
@@ -317,7 +341,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.SEARCH_RESULTS_VISIBLE)) {
-                boolean displaySearchResultsInDetailsIfAvailable = (Boolean) evt.getPropertyValue();
+                boolean displaySearchResultsInDetailsIfAvailable = (Boolean) evt.getNewValue();
                 if (displaySearchResultsInDetailsIfAvailable) {
                     showSearchResults();
                 } else {
@@ -328,7 +352,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.HIGHLIGHT_SEARCH_MATCH_TEXT)) {
-                boolean highlightText = (Boolean) evt.getPropertyValue();
+                boolean highlightText = (Boolean) evt.getNewValue();
                 renderer.setHighlightSearchMatchText(highlightText);
                 table.tableChanged(new TableModelEvent(tableModel));
                 searchRenderer.setHighlightSearchMatchText(highlightText);
@@ -338,7 +362,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.DETAIL_PANE_VISIBLE)) {
-                boolean detailPaneVisible = (Boolean) evt.getPropertyValue();
+                boolean detailPaneVisible = (Boolean) evt.getNewValue();
                 if (detailPaneVisible) {
                     showDetailPane();
                 } else {
@@ -352,7 +376,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.LOG_TREE_PANEL_VISIBLE)) {
-                boolean newValue = (Boolean) evt.getPropertyValue();
+                boolean newValue = (Boolean) evt.getNewValue();
                 if (newValue) {
                     showLogTreePanel();
                 } else {
@@ -363,7 +387,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.TOOL_TIPS_VISIBLE)) {
-                boolean toolTips = (Boolean) evt.getPropertyValue();
+                boolean toolTips = (Boolean) evt.getNewValue();
                 renderer.setToolTipsVisible(toolTips);
                 searchRenderer.setToolTipsVisible(toolTips);
                 searchToggleToolTips.setSelected(toolTips);
@@ -372,43 +396,8 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         });
 
         logPanelPreferenceModel.addEventListener(evt -> {
-            if (evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_TIME_ZONE)) {
-                isoButton.setSelected(logPanelPreferenceModel.isUseISO8601Format());
-                simpleTimeButton.setSelected(
-                        !logPanelPreferenceModel.isUseISO8601Format() && !logPanelPreferenceModel.isCustomDateFormat());
-
-                if (logPanelPreferenceModel.getDateFormatTimeZone() != null) {
-                    renderer.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
-                    searchRenderer.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
-                }
-
-                if (logPanelPreferenceModel.isUseISO8601Format()) {
-                    renderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    searchRenderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                } else {
-                    try {
-                        renderer.setDateFormatter(new SimpleDateFormat(logPanelPreferenceModel.getDateFormatPattern()));
-                    } catch (IllegalArgumentException iae) {
-                        logPanelPreferenceModel.setDefaultDatePatternFormat();
-                        renderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    }
-                    try {
-                        searchRenderer.setDateFormatter(
-                                new SimpleDateFormat(logPanelPreferenceModel.getDateFormatPattern()));
-                    } catch (IllegalArgumentException iae) {
-                        logPanelPreferenceModel.setDefaultDatePatternFormat();
-                        searchRenderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    }
-                }
-
-                table.tableChanged(new TableModelEvent(tableModel));
-                searchTable.tableChanged(new TableModelEvent(searchModel));
-            }
-        });
-
-        logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.CLEAR_TABLE_EXPRESSION)) {
-                String expression = evt.getPropertyValue().toString();
+                String expression = evt.getNewValue().toString();
                 try {
                     clearTableExpressionRule = ExpressionRule.getRule(expression);
                     logger.info("clearTableExpressionRule set to: " + expression);
@@ -420,40 +409,10 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         });
 
         logPanelPreferenceModel.addEventListener(evt -> {
-            if (!evt.isBeforeUpdate() && evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_PATTERN)
+            if (evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_PATTERN)
                     || evt.getPropertyName().equals(LogPanelPreferenceModel.DATE_FORMAT_TIME_ZONE)) {
 
-                isoButton.setSelected(logPanelPreferenceModel.isUseISO8601Format());
-                simpleTimeButton.setSelected(
-                        !logPanelPreferenceModel.isUseISO8601Format() && !logPanelPreferenceModel.isCustomDateFormat());
-
-                if (logPanelPreferenceModel.getDateFormatTimeZone() != null
-                        && !logPanelPreferenceModel.getDateFormatTimeZone().isEmpty()) {
-                    renderer.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
-                    searchRenderer.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
-                }
-
-                if (logPanelPreferenceModel.isUseISO8601Format()) {
-                    renderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    searchRenderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                } else {
-                    try {
-                        renderer.setDateFormatter(new SimpleDateFormat(logPanelPreferenceModel.getDateFormatPattern()));
-                    } catch (IllegalArgumentException iae) {
-                        logPanelPreferenceModel.setDefaultDatePatternFormat();
-                        renderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    }
-                    try {
-                        searchRenderer.setDateFormatter(
-                                new SimpleDateFormat(logPanelPreferenceModel.getDateFormatPattern()));
-                    } catch (IllegalArgumentException iae) {
-                        logPanelPreferenceModel.setDefaultDatePatternFormat();
-                        searchRenderer.setDateFormatter(new SimpleDateFormat(Constants.ISO8601_PATTERN));
-                    }
-                }
-
-                table.tableChanged(new TableModelEvent(tableModel));
-                searchTable.tableChanged(new TableModelEvent(searchModel));
+                applyTimeFormat();
             }
         });
 
@@ -469,14 +428,14 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.LOG_TREE_PANEL_VISIBLE)) {
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 menuItemLoggerTree.setSelected(value);
             }
         });
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.DETAIL_PANE_VISIBLE)) {
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 menuItemToggleDetails.setSelected(value);
             }
         });
@@ -691,7 +650,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         /*
          * Table definition.  Actual construction is above (next to tablemodel)
          */
-        table.setRowHeight(ChainsawConstants.DEFAULT_ROW_HEIGHT);
         table.setRowMargin(0);
         table.getColumnModel().setColumnMargin(0);
         table.setShowGrid(false);
@@ -701,7 +659,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         table.addMouseListener(new TableMarkerListener(table, tableModel, searchModel));
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
 
-        searchTable.setRowHeight(ChainsawConstants.DEFAULT_ROW_HEIGHT);
         searchTable.setRowMargin(0);
         searchTable.getColumnModel().setColumnMargin(0);
         searchTable.setShowGrid(false);
@@ -711,22 +668,34 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         searchTable.addMouseListener(new TableMarkerListener(searchTable, searchModel, tableModel));
         searchTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
 
-        // set valueisadjusting if holding down a key - don't process setdetail events
-        table.addKeyListener(new KeyListener() {
-            public void keyTyped(KeyEvent e) {}
-
-            public void keyPressed(KeyEvent e) {
-                synchronized (detail) {
-                    table.getSelectionModel().setValueIsAdjusting(true);
-                    detail.notify();
-                }
+        // Defer detail updates during repeated row navigation. A shortcut may release its key in another pane.
+        table.addKeyListener(new KeyAdapter() {
+            private boolean navigatesRows(KeyEvent event) {
+                return switch (event.getKeyCode()) {
+                    case KeyEvent.VK_UP,
+                            KeyEvent.VK_DOWN,
+                            KeyEvent.VK_PAGE_UP,
+                            KeyEvent.VK_PAGE_DOWN,
+                            KeyEvent.VK_HOME,
+                            KeyEvent.VK_END -> true;
+                    default -> false;
+                };
             }
 
-            public void keyReleased(KeyEvent e) {
-                synchronized (detail) {
-                    table.getSelectionModel().setValueIsAdjusting(false);
-                    detail.notify();
-                }
+            @Override
+            public void keyPressed(KeyEvent event) {
+                if (navigatesRows(event)) table.getSelectionModel().setValueIsAdjusting(true);
+            }
+
+            @Override
+            public void keyReleased(KeyEvent event) {
+                if (navigatesRows(event)) table.getSelectionModel().setValueIsAdjusting(false);
+            }
+        });
+        table.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent event) {
+                table.getSelectionModel().setValueIsAdjusting(false);
             }
         });
 
@@ -826,12 +795,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         searchTable.setDefaultRenderer(Object.class, searchRenderer);
 
-        /*
-         * Throwable popup
-         */
-        table.addMouseListener(new ThrowableDisplayMouseAdapter(table, tableModel));
-        searchTable.addMouseListener(new ThrowableDisplayMouseAdapter(searchTable, searchModel));
-
         // select a row in the main table when a row in the search table is selected
         searchTable.addMouseListener(new MouseAdapter() {
             public void mouseClicked(MouseEvent e) {
@@ -844,35 +807,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 }
             }
         });
-
-        /*
-         * We listen for new Key's coming in so we can get them automatically
-         * added as columns
-         */
-        tableModel.addNewKeyListener(e -> SwingHelper.invokeOnEDT(() -> {
-            // don't add the column if we already know about it, this could be if we've seen it before and saved the
-            // column preferences
-            // this may throw an illegalargexception - ignore it because we need to add only if not already added
-            // if the column is already added, don't add again
-
-            try {
-                if (table.getColumn(e.getKey()) != null) {
-                    return;
-                }
-                // no need to check search table - we use the same columns
-            } catch (IllegalArgumentException iae) {
-            }
-            TableColumn col = new TableColumn(e.getNewModelIndex());
-            col.setHeaderValue(e.getKey());
-
-            if (logPanelPreferenceModel.addColumn(col)) {
-                if (logPanelPreferenceModel.isColumnVisible(col)) {
-                    table.addColumn(col);
-                    searchTable.addColumn(col);
-                    logPanelPreferenceModel.setColumnVisible(e.getKey().toString(), true);
-                }
-            }
-        }));
 
         // if the table is refiltered, try to reselect the last selected row
         // refilter with a newValue of TRUE means refiltering is about to begin
@@ -892,6 +826,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 } else {
                     if (currentEvent != null) {
                         table.scrollToRow(tableModel.getRowIndex(currentEvent));
+                        currentEvent = null;
                     }
                 }
             }
@@ -914,9 +849,12 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 if (e.isPopupTrigger()) {
                     TableColumnModel colModel = table.getColumnModel();
                     int index = colModel.getColumnIndexAtX(e.getX());
+                    if (index < 0) return;
                     int modelIndex = colModel.getColumn(index).getModelIndex();
 
                     if ((modelIndex + 1) == ChainsawColumns.INDEX_TIMESTAMP_COL_NAME) {
+                        isoButton.setSelected(logPanelPreferenceModel.isUseISO8601Format());
+                        simpleTimeButton.setSelected(!logPanelPreferenceModel.isUseISO8601Format());
                         dateFormatChangePopup.show(e.getComponent(), e.getX(), e.getY());
                     }
                 }
@@ -932,8 +870,14 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          * Detail pane definition
          */
         detail = new JEditorPane(ChainsawConstants.DETAIL_CONTENT_TYPE, "");
-        detail.setEditable(false);
+        detailToolbar = new JToolBar(SwingConstants.HORIZONTAL);
+        detailToolbar.setFloatable(false);
+        detailToolbar.setLayout(new DetailToolbarLayout());
+        detailView = new DetailView(detail, detailToolbar, detailLayout, text -> Toolkit.getDefaultToolkit()
+                .getSystemClipboard()
+                .setContents(new StringSelection(text), null));
 
+        InvestigationFocus.install(logTreePanel.getLoggerTree(), table, detail, findText, filterText);
         detailPaneUpdater = new DetailPaneUpdater();
 
         // if the panel gets focus, update the detail pane
@@ -948,6 +892,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         findMarkerRule = ExpressionRule.getRule("prop." + ChainsawConstants.LOG4J_MARKER_COL_NAME + " exists");
 
         tableModel.addTableModelListener(e -> {
+            if (isScrollToBottom()) scrollToBottom();
             int currentRow = table.getSelectedRow();
             if (e.getFirstRow() <= currentRow && e.getLastRow() >= currentRow) {
                 // current row has changed - update
@@ -963,14 +908,29 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         // default detail panel to contain detail panel - if searchResultsVisible is true, when a search if triggered,
         // update detail pane to contain search results
-        detailPane = new JScrollPane(detail);
+        var detailPane = new JScrollPane(detail);
         detailPane.setPreferredSize(new Dimension(900, 50));
 
-        detailPanel.add(detailPane, BorderLayout.CENTER);
+        detailPanel.add(detailContent, BorderLayout.CENTER);
 
         JPanel eventsAndStatusPanel = new JPanel(new BorderLayout());
 
-        eventsPane = new JScrollPane(table);
+        eventsPane = new JScrollPane();
+        eventsPane.setViewport(new JViewport() {
+            @Override
+            public void setBounds(int x, int y, int width, int height) {
+                // Capture the old bottom before Swing changes the extent. Do not disturb manual scrolling.
+                boolean atEnd = height > 0
+                        && height < getHeight()
+                        && isScrollToBottom()
+                        && !isPaused()
+                        && table.getHeight() > height
+                        && getViewPosition().y + getHeight() >= table.getHeight();
+                super.setBounds(x, y, width, height);
+                if (atEnd) setViewPosition(new Point(getViewPosition().x, table.getHeight() - height));
+            }
+        });
+        eventsPane.setViewportView(table);
         eventsPane.getVerticalScrollBar().setUnitIncrement(ChainsawConstants.DEFAULT_ROW_HEIGHT * 2);
 
         eventsAndStatusPanel.add(eventsPane, BorderLayout.CENTER);
@@ -1010,17 +970,17 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         final JPanel statusLabelPanel = new JPanel();
         statusLabelPanel.setLayout(new BorderLayout());
 
+        retentionWarning.setVisible(false);
+        statusLabelPanel.add(retentionWarning, BorderLayout.SOUTH);
+        statusLabelPanel.add(sourceBar, BorderLayout.NORTH);
         statusLabelPanel.add(upperPanel, BorderLayout.CENTER);
         eventsAndStatusPanel.add(statusLabelPanel, BorderLayout.NORTH);
 
         /*
          * Detail panel layout editor
          */
-        detailToolbar = new JToolBar(SwingConstants.HORIZONTAL);
-        detailToolbar.setFloatable(false);
-
         final LayoutEditorPane layoutEditorPane = new LayoutEditorPane();
-        final JDialog layoutEditorDialog = new JDialog((JFrame) null, "Pattern Editor");
+        layoutEditorDialog = new JDialog((JFrame) null, "Pattern Editor");
         layoutEditorDialog.getContentPane().add(layoutEditorPane);
         layoutEditorDialog.setSize(640, 480);
 
@@ -1055,7 +1015,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             }
         };
 
-        Action editDetailAction = new AbstractAction("Edit...", new ImageIcon(ChainsawIcons.ICON_EDIT_RECEIVER)) {
+        Action editDetailAction = new AbstractAction("Edit...", new ImageIcon(ChainsawIcons.ICON_EDIT)) {
             public void actionPerformed(ActionEvent e) {
                 layoutEditorPane.setConversionPattern(getDetailPaneConversionPattern());
                 layoutEditorPane.setDatetimeFormatter(getDetailPaneDatetimeFormat());
@@ -1076,10 +1036,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         final SmallButton editDetailButton = new SmallButton(editDetailAction);
         editDetailButton.setText(null);
-        detailToolbar.add(Box.createHorizontalGlue());
         detailToolbar.add(editDetailButton);
-        detailToolbar.addSeparator();
-        detailToolbar.add(Box.createHorizontalStrut(5));
 
         Action closeDetailAction = new AbstractAction(null, LineIconFactory.createCloseIcon()) {
             public void actionPerformed(ActionEvent arg0) {
@@ -1092,16 +1049,28 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         SmallButton closeDetailButton = new SmallButton(closeDetailAction);
         detailToolbar.add(closeDetailButton);
 
+        detailContent.add(detailPane, BorderLayout.CENTER);
+        detailContent.add(detailView.causeButton(), BorderLayout.NORTH);
         detailPanel.add(detailToolbar, BorderLayout.NORTH);
+        detailPanel.add(detailView.traceControls(), BorderLayout.SOUTH);
 
-        lowerPanel = new JSplitPane(JSplitPane.VERTICAL_SPLIT, eventsAndStatusPanel, detailPanel);
+        lowerPanel = new LogSplitPane(
+                JSplitPane.VERTICAL_SPLIT,
+                eventsAndStatusPanel,
+                detailPanel,
+                logPanelPreferenceModel.detailHeight(),
+                logPanelPreferenceModel.legacyDetailLocation());
 
+        lowerPanel.restoreRightWidth(logPanelPreferenceModel.detailWidth());
+        lowerPanel.setPlacement(logPanelPreferenceModel.detailPlacement());
+        placement.setSelectedItem(lowerPanel.placement());
+        placement.getAccessibleContext().setAccessibleName("Details position");
+        placement.setToolTipText("Auto places details on the right when the table and details have enough room");
+        placement.addActionListener(e -> lowerPanel.setPlacement((LogSplitPane.Placement) placement.getSelectedItem()));
+        detailToolbar.add(placement, 0);
         dividerSize = lowerPanel.getDividerSize();
-        lowerPanel.setDividerLocation(logPanelPreferenceModel.getLowerPanelDividerLocation());
 
-        lowerPanel.setResizeWeight(1.0);
         lowerPanel.setBorder(null);
-        lowerPanel.setContinuousLayout(true);
 
         JPopupMenu editDetailPopupMenu = new JPopupMenu();
 
@@ -1148,9 +1117,8 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         /*
          * Logger tree splitpane definition
          */
-        nameTreeAndMainPanelSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, logTreePanel, lowerPanel);
-        nameTreeAndMainPanelSplit.setDividerLocation(-1);
-        nameTreeAndMainPanelSplit.setContinuousLayout(true);
+        nameTreeAndMainPanelSplit = new LogSplitPane(
+                JSplitPane.HORIZONTAL_SPLIT, logTreePanel, lowerPanel, logPanelPreferenceModel.loggerWidth(), -1);
 
         add(nameTreeAndMainPanelSplit, BorderLayout.CENTER);
 
@@ -1293,8 +1261,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
             public void actionPerformed(ActionEvent e) {
                 filterText.setText(null);
-                tableRuleMediator.setFilterRule(null);
-                searchRuleMediator.setFilterRule(null);
+                requestRefine(null);
             }
         }
 
@@ -1571,17 +1538,30 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         loadSettings();
         loadColumnSettings();
+        applyTimeFormat();
+    }
+
+    private boolean closed;
+
+    public void release() {
+        closed = true;
+        saveSettings();
+        search.cancel();
+        batchListener = null;
+        tableModel.clearModel();
+        searchModel.clearModel();
+        colorPanel.release();
+        logTreePanel.release();
+        layoutEditorDialog.dispose();
+        undockedFrame.dispose();
+        colorFrame.dispose();
+        logPanelPreferencesFrame.dispose();
     }
 
     public void saveSettings() {
-        if (isDetailVisible()) {
-            logPanelPreferenceModel.setLowerPanelDividerLocation(lowerPanel.getDividerLocation());
-        }
+        logPanelPreferenceModel.saveDetailPlacement(lowerPanel.placement(), lowerPanel.rightWidth());
+        logPanelPreferenceModel.savePaneSizes(lowerPanel.manualSize(), nameTreeAndMainPanelSplit.manualSize());
         logPanelPreferenceModel.setDetailPaneVisible(isDetailVisible());
-        if (isLogTreeVisible()) {
-            logPanelPreferenceModel.setLogTreeDividerLocation(nameTreeAndMainPanelSplit.getDividerLocation());
-        }
-        logPanelPreferenceModel.setLogTreePanelVisible(isLogTreeVisible());
     }
 
     private LoggerNameTreePanel createLoggerNameTreePanel() {
@@ -1607,105 +1587,33 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          */
         JPanel upperPanel = new JPanel();
         upperPanel.setLayout(new BoxLayout(upperPanel, BoxLayout.X_AXIS));
-        upperPanel.setBorder(BorderFactory.createEmptyBorder(2, 5, 2, 0));
-
-        final JLabel filterLabel = new JLabel("Refine focus on: ");
-        filterLabel.setFont(filterLabel.getFont().deriveFont(Font.BOLD));
-
-        upperPanel.add(filterLabel);
-        upperPanel.add(Box.createHorizontalStrut(3));
-        upperPanel.add(filterCombo);
-        upperPanel.add(Box.createHorizontalStrut(3));
-
-        // Adding a button to clear filter expressions which are currently remembered by Chainsaw...
-        final JButton removeFilterButton = new JButton(" Remove ");
-
-        removeFilterButton.setToolTipText("Click here to remove the selected expression from the list");
-        removeFilterButton.addActionListener(new AbstractAction() {
-            public void actionPerformed(ActionEvent e) {
-                Object selectedItem = filterCombo.getSelectedItem();
-                if (e.getSource() == removeFilterButton
-                        && selectedItem != null
-                        && !selectedItem.toString().trim().isEmpty()) {
-                    // don't just remove the entry from the store, clear the field
-                    int index = filterCombo.getSelectedIndex();
-                    filterText.setText(null);
-                    filterCombo.setSelectedIndex(-1);
-                    filterCombo.removeItemAt(index);
-                    if (!(findCombo.getSelectedItem() != null
-                            && findCombo.getSelectedItem().equals(selectedItem))) {
-                        // now remove the entry from the other model
-                        ((AutoFilterComboBox.AutoFilterComboBoxModel) findCombo.getModel()).removeElement(selectedItem);
-                    }
-                }
-            }
-        });
-        upperPanel.add(removeFilterButton);
-        // add some space between refine focus and search sections of the panel
-        upperPanel.add(Box.createHorizontalStrut(25));
-
-        final JLabel findLabel = new JLabel("Find: ");
-        findLabel.setFont(filterLabel.getFont().deriveFont(Font.BOLD));
-
-        upperPanel.add(findLabel);
-        upperPanel.add(Box.createHorizontalStrut(3));
-
-        upperPanel.add(findCombo);
-        upperPanel.add(Box.createHorizontalStrut(3));
-
-        // add up & down search
-        upperPanel.add(ElementFactory.createFindNextButton(this::findNext));
-        upperPanel.add(ElementFactory.createFindPreviousButton(this::findPrevious));
-
-        upperPanel.add(Box.createHorizontalStrut(3));
-
-        // Adding a button to clear filter expressions which are currently remembered by Chainsaw...
-        final JButton removeFindButton = new JButton(" Remove ");
-        removeFindButton.setToolTipText("Click here to remove the selected expression from the list");
-        removeFindButton.addActionListener(new AbstractAction() {
-            public void actionPerformed(ActionEvent e) {
-                Object selectedItem = findCombo.getSelectedItem();
-                if (e.getSource() == removeFindButton
-                        && selectedItem != null
-                        && !selectedItem.toString().trim().isEmpty()) {
-                    // don't just remove the entry from the store, clear the field
-                    int index = findCombo.getSelectedIndex();
-                    findText.setText(null);
-                    findCombo.setSelectedIndex(-1);
-                    findCombo.removeItemAt(index);
-                    if (!(filterCombo.getSelectedItem() != null
-                            && filterCombo.getSelectedItem().equals(selectedItem))) {
-                        // now remove the entry from the other model if it wasn't selected
-                        ((AutoFilterComboBox.AutoFilterComboBoxModel) filterCombo.getModel())
-                                .removeElement(selectedItem);
-                    }
-                }
-            }
-        });
-        upperPanel.add(removeFindButton);
+        upperPanel.setBorder(BorderFactory.createEmptyBorder(1, 5, 1, 0));
 
         // define search and refine focus selection and clear actions
         Action findFocusAction = new AbstractAction() {
             public void actionPerformed(ActionEvent actionEvent) {
-                findCombo.requestFocus();
+                findText.requestFocusInWindow();
             }
         };
 
         Action filterFocusAction = new AbstractAction() {
             public void actionPerformed(ActionEvent actionEvent) {
-                filterCombo.requestFocus();
+                filterText.requestFocusInWindow();
             }
         };
 
         Action findClearAction = new AbstractAction() {
             public void actionPerformed(ActionEvent actionEvent) {
                 findCombo.setSelectedIndex(-1);
+                findText.setText("");
+                findCombo.refilter();
                 findNext();
             }
         };
 
         Action filterClearAction = new AbstractAction() {
             public void actionPerformed(ActionEvent actionEvent) {
+                filterCombo.setSelectedIndex(-1);
                 setRefineFocusText("");
                 filterCombo.refilter();
             }
@@ -1733,7 +1641,71 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         getActionMap().put("FindClear", findClearAction);
         getActionMap().put("FilterClear", filterClearAction);
 
+        Box refine = Box.createHorizontalBox();
+        Box find = Box.createHorizontalBox();
+        addQueryField(refine, "Refine", filterCombo, filterText, filterClearAction, "LEVEL >= WARN");
+        refine.add(Box.createHorizontalStrut(12));
+        addQueryField(find, "Find", findCombo, findText, findClearAction, "MSG ~= 'timeout'");
+        find.add(ElementFactory.createFindPreviousButton(this::findPrevious));
+        find.add(ElementFactory.createFindNextButton(this::findNext));
+        find.add(Box.createHorizontalStrut(8));
+
+        JMenu history = new JMenu("History");
+        history.add(forgetExpression("Refine", filterText));
+        history.add(forgetExpression("Find", findText));
+        history.addChangeListener(e -> {
+            if (history.isSelected()) {
+                history.getItem(0).setEnabled(filterCombo.remembers(filterText.getText()));
+                history.getItem(1).setEnabled(findCombo.remembers(findText.getText()));
+            }
+        });
+        JMenuBar menu = new JMenuBar();
+        menu.setBorderPainted(false);
+        menu.add(history);
+        find.add(menu);
+        upperPanel.add(refine);
+        upperPanel.add(find);
+        upperPanel.addComponentListener(new ComponentAdapter() {
+            private boolean stacked;
+
+            @Override
+            public void componentResized(ComponentEvent event) {
+                int minimum = refine.getMinimumSize().width + find.getMinimumSize().width;
+                boolean narrow = upperPanel.getWidth() < minimum + 100;
+                if (stacked == narrow) return;
+                stacked = narrow;
+                upperPanel.setLayout(new BoxLayout(upperPanel, stacked ? BoxLayout.Y_AXIS : BoxLayout.X_AXIS));
+                upperPanel.revalidate();
+            }
+        });
         return upperPanel;
+    }
+
+    private static void addQueryField(
+            JComponent bar, String name, AutoFilterComboBox combo, JTextField editor, Action clear, String example) {
+        JLabel label = new JLabel(name);
+        label.setLabelFor(editor);
+        bar.add(label);
+        bar.add(Box.createHorizontalStrut(6));
+        combo.putClientProperty("JTextField.placeholderText", example);
+        combo.setMinimumSize(new Dimension(64, combo.getPreferredSize().height));
+        bar.add(combo);
+        JButton button = new JButton(clear);
+        button.setText("×");
+        button.putClientProperty("JButton.buttonType", "toolBarButton");
+        button.getAccessibleContext().setAccessibleName("Clear " + name);
+        button.setToolTipText("Clear " + name + " and keep the expression in history");
+        bar.add(button);
+    }
+
+    private JMenuItem forgetExpression(String name, JTextField editor) {
+        JMenuItem item = new JMenuItem("Remove " + name + " expression from history");
+        item.addActionListener(e -> {
+            String expression = editor.getText();
+            filterCombo.forget(expression);
+            findCombo.forget(expression);
+        });
+        return item;
     }
 
     private String getValueOf(int row, int column) {
@@ -1848,10 +1820,18 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
     }
 
     private void scrollToBottom() {
-        // run this in an invokeLater block to ensure this action is enqueued to the end of the EDT
+        // Several model notifications can arrive before the table lays out the new rows.
+        if (scrollPending) return;
+        scrollPending = true;
         EventQueue.invokeLater(() -> {
-            int scrollRow = tableModel.getRowCount() - 1;
-            table.scrollToRow(scrollRow);
+            scrollPending = false;
+            int last = table.getRowCount() - 1;
+            if (!isScrollToBottom() || last < 0) return;
+            if (table.getSelectedRow() != last) table.setRowSelectionInterval(last, last);
+            Rectangle row = table.getCellRect(last, 0, true);
+            row.x = table.getVisibleRect().x;
+            row.width = 1;
+            table.scrollRectToVisible(row);
         });
     }
 
@@ -1861,16 +1841,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 table.scrollToRow(0);
             }
         });
-    }
-
-    /**
-     * Accessor
-     *
-     * @return namespace
-     * @see Profileable
-     */
-    public String getNamespace() {
-        return getIdentifier();
     }
 
     /**
@@ -1892,8 +1862,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         boolean isCyclic = logPanelPreferenceModel.isCyclic();
         tableModel.setCyclic(isCyclic);
         searchModel.setCyclic(isCyclic);
-        lowerPanel.setDividerLocation(logPanelPreferenceModel.getLowerPanelDividerLocation());
-        nameTreeAndMainPanelSplit.setDividerLocation(logPanelPreferenceModel.getLogTreeDividerLocation());
         detailLayout.setConversionPattern(logPanelPreferenceModel.getConversionPattern());
         undockedFrame.setLocation(0, 0);
         undockedFrame.setSize(new Dimension(1024, 768));
@@ -1909,8 +1877,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 clearTableExpressionRule = null;
             }
         }
-
-        setRuleColorizer(new RuleColorizer());
 
         //        if (xmlFile.exists()) {
         //            XStream stream = buildXStreamForLogPanelPreference();
@@ -2080,6 +2046,30 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         return logPanelPreferenceModel.isDetailPaneVisible();
     }
 
+    public Map<String, String> columnModes() {
+        var modes = new HashMap<String, String>();
+        for (String column : LogPanelPreferenceModel.COLUMN_ORDER) {
+            modes.put(column, logPanelPreferenceModel.columnMode(column).name());
+        }
+        return modes;
+    }
+
+    public void setColumnModes(Map<String, String> modes) {
+        for (String name : LogPanelPreferenceModel.COLUMN_ORDER) {
+            if (!modes.containsKey(name)) continue;
+            var mode = LogPanelPreferenceModel.ColumnMode.valueOf(modes.get(name));
+            if (mode != logPanelPreferenceModel.columnMode(name)) logPanelPreferenceModel.setColumnMode(name, mode);
+        }
+    }
+
+    public String detailsPosition() {
+        return lowerPanel.placement().name();
+    }
+
+    public void setDetailsPosition(String position) {
+        placement.setSelectedItem(LogSplitPane.Placement.valueOf(position));
+    }
+
     boolean isSearchResultsVisible() {
         return logPanelPreferenceModel.isSearchResultsVisible();
     }
@@ -2119,6 +2109,10 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         return tableModel.getFilteredEvents();
     }
 
+    public List<LoggingEventWrapper> snapshotEvents() {
+        return tableModel.getAllEvents();
+    }
+
     public List<LoggingEventWrapper> getMatchingEvents(Rule rule) {
         return tableModel.getMatchingEvents(rule);
     }
@@ -2137,6 +2131,11 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
      */
     public String getIdentifier() {
         return identifier;
+    }
+
+    public void showUndockedWindow() {
+        if (undockedFrame.getState() == Frame.ICONIFIED) undockedFrame.setState(Frame.NORMAL);
+        undockedFrame.toFront();
     }
 
     /**
@@ -2226,65 +2225,75 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
     }
 
     public void updateFindRule(String ruleText) {
-        if ((ruleText == null) || (ruleText.trim().isEmpty())) {
-            findRule = null;
-            tableModel.updateEventsWithFindRule(null);
-            currentColorizer.setFindRule(null);
-            tableRuleMediator.setFindRule(null);
-            searchRuleMediator.setFindRule(null);
-            // reset background color in case we were previously an invalid expression
-            findCombo.setBackground(UIManager.getColor("TextField.background"));
-            findCombo.setToolTipText(
+        updateFindRule(ruleText, 0);
+    }
+
+    private void updateFindRule(String ruleText, int direction) {
+        navigation = direction;
+        if (ruleText != null && ruleText.equals(currentFindRuleText)) {
+            if (findRule == requestedFind) navigate();
+            return;
+        }
+        JTextField editor = (JTextField) findCombo.getEditor().getEditorComponent();
+        currentFindRuleText = null;
+        requestedFind = null;
+        try {
+            if (ruleText != null && !ruleText.isBlank()) {
+                logPanelPreferenceModel.setScrollToBottom(false);
+                requestedFind = new PanelSearch.Query(ExpressionRule.getRule(ruleText));
+                currentFindRuleText = ruleText;
+            }
+            editor.setBackground(UIManager.getColor("TextField.background"));
+            editor.setToolTipText(
                     "Enter an expression - right click or ctrl-space for menu - press enter to add to list");
-            currentSearchMatchCount = 0;
-            currentFindRuleText = null;
-            statusBar.setSearchMatchCount(currentSearchMatchCount, getIdentifier());
-            // if the preference to show search results is enabled, the find rule is now null - hide search results
-            if (isSearchResultsVisible()) {
-                hideSearchResults();
-            }
+        } catch (IllegalArgumentException ex) {
+            editor.setToolTipText(ex.getMessage());
+            editor.setBackground(ChainsawConstants.INVALID_EXPRESSION_BACKGROUND);
+        }
+        prepareSearch();
+    }
+
+    private void requestRefine(PanelSearch.Query query) {
+        requestedRefine = query;
+        prepareSearch();
+    }
+
+    private void prepareSearch() {
+        search.cancel();
+        if (requestedFind == findRule && requestedRefine == refineRule) {
+            navigate();
+            return;
+        }
+        if (requestedFind == null && requestedRefine == null) {
+            publishSearch();
         } else {
-            // only turn off scrolltobottom when finding something (find not empty)
-            logPanelPreferenceModel.setScrollToBottom(false);
-            if (ruleText.equals(currentFindRuleText)) {
-                // don't update events if rule hasn't changed (we're finding next/previous)
-                return;
-            }
-            currentFindRuleText = ruleText;
-            try {
-                final JTextField findText = (JTextField) findCombo.getEditor().getEditorComponent();
-                findText.setToolTipText(
-                        "Enter an expression - right click or ctrl-space for menu - press enter to add to list");
-                findRule = ExpressionRule.getRule(ruleText);
-                currentSearchMatchCount = tableModel.updateEventsWithFindRule(findRule);
-                searchModel.updateEventsWithFindRule(findRule);
-                currentColorizer.setFindRule(findRule);
-                tableRuleMediator.setFindRule(findRule);
-                searchRuleMediator.setFindRule(findRule);
-                // valid expression, reset background color in case we were previously an invalid expression
-                findText.setBackground(UIManager.getColor("TextField.background"));
-                statusBar.setSearchMatchCount(currentSearchMatchCount, getIdentifier());
-                if (isSearchResultsVisible()) {
-                    showSearchResults();
-                }
-            } catch (IllegalArgumentException re) {
-                findRule = null;
-                final JTextField findText = (JTextField) findCombo.getEditor().getEditorComponent();
-                findText.setToolTipText(re.getMessage());
-                findText.setBackground(ChainsawConstants.INVALID_EXPRESSION_BACKGROUND);
-                currentColorizer.setFindRule(null);
-                tableRuleMediator.setFindRule(null);
-                searchRuleMediator.setFindRule(null);
-                tableModel.updateEventsWithFindRule(null);
-                searchModel.updateEventsWithFindRule(null);
-                currentSearchMatchCount = 0;
-                statusBar.setSearchMatchCount(currentSearchMatchCount, getIdentifier());
-                // if the preference to show search results is enabled, the find rule is now null - hide search results
-                if (isSearchResultsVisible()) {
-                    hideSearchResults();
-                }
+            search.start(tableModel.getAllEvents(), requestedFind, requestedRefine, findRule, this::publishSearch);
+        }
+    }
+
+    private void publishSearch() {
+        if (findRule != requestedFind) {
+            findRule = requestedFind;
+            tableModel.updateEventsWithFindRule(findRule);
+            searchModel.updateEventsWithFindRule(findRule);
+            colorizedEventAndSearchMatchThumbnail.configureColors();
+            table.repaint();
+            searchTable.repaint();
+            tableRuleMediator.setFindRule(findRule);
+            searchRuleMediator.setFindRule(findRule);
+            if (isSearchResultsVisible()) {
+                if (findRule == null) hideSearchResults();
+                else showSearchResults();
             }
         }
+        if (refineRule != requestedRefine) {
+            refineRule = requestedRefine;
+            tableRuleMediator.setFilterRule(refineRule);
+            searchRuleMediator.setFilterRule(refineRule);
+        }
+        currentSearchMatchCount = findRule == null ? 0 : tableModel.getSearchMatchCount();
+        statusBar.setSearchMatchCount(currentSearchMatchCount, getIdentifier());
+        navigate();
     }
 
     private void hideSearchResults() {
@@ -2298,7 +2307,8 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             rightSpacePanel.setPreferredSize(new Dimension(scrollBarWidth - 4, -1));
 
             detailPanel.add(detailToolbar, BorderLayout.NORTH);
-            detailPanel.add(detailPane, BorderLayout.CENTER);
+            detailPanel.add(detailView.traceControls(), BorderLayout.SOUTH);
+            detailPanel.add(detailContent, BorderLayout.CENTER);
 
             detailPanel.add(leftSpacePanel, BorderLayout.WEST);
             detailPanel.add(rightSpacePanel, BorderLayout.EAST);
@@ -2342,11 +2352,10 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
      */
     private void showDetailPane() {
         lowerPanel.setDividerSize(dividerSize);
-        lowerPanel.setDividerLocation(logPanelPreferenceModel.getLowerPanelDividerLocation());
         detailPanel.setVisible(true);
+        detailPaneUpdater.setAndUpdateSelectedRow(table.getSelectedRow());
         detailPanel.repaint();
         lowerPanel.repaint();
-        logPanelPreferenceModel.setLowerPanelDividerLocation(lowerPanel.getDividerLocation());
     }
 
     /**
@@ -2366,10 +2375,8 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
      */
     private void showLogTreePanel() {
         nameTreeAndMainPanelSplit.setDividerSize(dividerSize);
-        nameTreeAndMainPanelSplit.setDividerLocation(logPanelPreferenceModel.getLogTreeDividerLocation());
         logTreePanel.setVisible(true);
         nameTreeAndMainPanelSplit.repaint();
-        logPanelPreferenceModel.setLogTreeDividerLocation(nameTreeAndMainPanelSplit.getDividerLocation());
     }
 
     /**
@@ -2409,7 +2416,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.PAUSED)) {
-                dockPauseButton.getModel().setSelected((boolean) evt.getPropertyValue());
+                dockPauseButton.getModel().setSelected((boolean) evt.getNewValue());
             }
         });
 
@@ -2435,13 +2442,14 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         dockToggleLogTreeAction.putValue(
                 Action.ACCELERATOR_KEY,
                 KeyStroke.getKeyStroke(
-                        KeyEvent.VK_T, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
+                        KeyEvent.VK_T,
+                        Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK));
         dockToggleLogTreeAction.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.WINDOW_ICON));
 
         final SmallToggleButton toggleLogTreeButton = new SmallToggleButton(dockToggleLogTreeAction);
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.LOG_TREE_PANEL_VISIBLE)) {
-                toggleLogTreeButton.setSelected((Boolean) evt.getPropertyValue());
+                toggleLogTreeButton.setSelected((Boolean) evt.getNewValue());
             }
         });
 
@@ -2486,7 +2494,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         logPanelPreferenceModel.addEventListener(evt -> {
             if (evt.getPropertyName().equals(LogPanelPreferenceModel.SCROLL_TO_BOTTOM)) {
-                toggleScrollToBottomButton.setSelected((Boolean) evt.getPropertyValue());
+                toggleScrollToBottomButton.setSelected((Boolean) evt.getNewValue());
             }
         });
 
@@ -2572,8 +2580,10 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
      */
     private void clearModel() {
         previousLastIndex = -1;
+        retentionWarning.setVisible(false);
         tableModel.clearModel();
         searchModel.clearModel();
+        logTreePanel.clearServices();
 
         synchronized (detail) {
             detailPaneUpdater.setSelectedRow(-1);
@@ -2606,68 +2616,28 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
      * visible
      */
     public void findNext() {
-        Object item = findCombo.getSelectedItem();
-        updateFindRule(item == null ? null : item.toString());
-
-        if (findRule != null) {
-            EventQueue.invokeLater(() -> {
-                final JTextField findText = (JTextField) findCombo.getEditor().getEditorComponent();
-                try {
-                    int filteredEventsSize = getFilteredEvents().size();
-                    int startRow = table.getSelectedRow() + 1;
-                    if (startRow > filteredEventsSize - 1) {
-                        startRow = 0;
-                    }
-                    // no selected row would return -1, so we'd start at row zero
-                    final int nextRow = tableModel.locate(findRule, startRow, true);
-
-                    if (nextRow > -1) {
-                        table.scrollToRow(nextRow);
-                        findText.setToolTipText(
-                                "Enter an expression - right click or ctrl-space for menu - press enter to add to list");
-                    }
-                    findText.setBackground(UIManager.getColor("TextField.background"));
-                } catch (IllegalArgumentException iae) {
-                    findText.setToolTipText(iae.getMessage());
-                    findText.setBackground(ChainsawConstants.INVALID_EXPRESSION_BACKGROUND);
-                    currentColorizer.setFindRule(null);
-                    tableRuleMediator.setFindRule(null);
-                    searchRuleMediator.setFindRule(null);
-                }
-            });
-        }
+        updateFindRule(getFindText(), 1);
     }
 
-    /**
-     * Finds the previous row matching the current find rule, and ensures it is made
-     * visible
-     */
     public void findPrevious() {
-        Object item = findCombo.getSelectedItem();
-        updateFindRule(item == null ? null : item.toString());
+        updateFindRule(getFindText(), -1);
+    }
 
-        if (findRule != null) {
-            EventQueue.invokeLater(() -> {
-                final JTextField findText = (JTextField) findCombo.getEditor().getEditorComponent();
-                try {
-                    int startRow = table.getSelectedRow() - 1;
-                    int filteredEventsSize = getFilteredEvents().size();
-                    if (startRow < 0) {
-                        startRow = filteredEventsSize - 1;
-                    }
-                    final int previousRow = tableModel.locate(findRule, startRow, false);
+    private void navigate() {
+        int direction = navigation;
+        navigation = 0;
+        if (direction == 0 || findRule == null) return;
 
-                    if (previousRow > -1) {
-                        table.scrollToRow(previousRow);
-                        findCombo.setToolTipText(
-                                "Enter an expression - right click or ctrl-space for menu - press enter to add to list");
-                    }
-                    findText.setBackground(UIManager.getColor("TextField.background"));
-                } catch (IllegalArgumentException iae) {
-                    findText.setToolTipText(iae.getMessage());
-                    findText.setBackground(ChainsawConstants.INVALID_EXPRESSION_BACKGROUND);
-                }
-            });
+        // Search flags already include the current rule. Avoid another full message scan.
+        List<LoggingEventWrapper> rows = getFilteredEvents();
+        int row = table.getSelectedRow();
+        if (row < 0 && direction < 0) row = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            row = Math.floorMod(row + direction, rows.size());
+            if (rows.get(row).isSearchMatch()) {
+                table.scrollToRow(row);
+                return;
+            }
         }
     }
 
@@ -2695,40 +2665,67 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
      * Load default column settings if no settings exist for this identifier
      *
      */
-    private void loadColumnSettings() {
-        TableColumnModel columnModel = table.getColumnModel();
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        Map<String, TableColumn> columnNameMap = new HashMap<>();
+    private final Set<String> detectedColumns = new HashSet<>();
 
-        for (int i = 0; i < columnModel.getColumnCount(); i++) {
-            TableColumn thisColumn = columnModel.getColumn(i);
-            if (thisColumn.getHeaderValue().toString().equalsIgnoreCase(ChainsawConstants.LOG4J_MARKER_COL_NAME)) {
-                thisColumn.setCellEditor(markerCellEditor);
-            }
+    private boolean columnsChanged;
 
-            columnNameMap.put(table.getColumnName(i).toUpperCase(), thisColumn);
-        }
+    // Reveal optional fields once per source. Later sparse batches must not shift the table.
+    private void detectColumn(String name, String value) {
+        if (value != null && !value.isBlank() && detectedColumns.add(name)) columnsChanged = true;
+    }
 
-        for (int i = 0; i < columnModel.getColumnCount(); i++) {
-            TableColumn thisColumn = columnModel.getColumn(i);
-            columnNameMap.put(table.getColumnName(i).toUpperCase(), thisColumn);
-        }
-
-        while (table.getColumnCount() > 0) {
-            table.removeColumn(columnModel.getColumn(0));
-        }
-
-        Map<String, Integer> columnNamesAndWidths = logPanelPreferenceModel.getAllColumnNamesAndWidths();
-        for (String tableColumnName : logPanelPreferenceModel.getVisibleOrderedColumnNames()) {
-            TableColumn column = columnNameMap.get(tableColumnName);
-            if (column != null) {
-                Integer preferredWidth = columnNamesAndWidths.get(tableColumnName);
-                if (null != preferredWidth) {
-                    column.setPreferredWidth(preferredWidth);
+    private void updateColumns() {
+        var order = LogPanelPreferenceModel.COLUMN_ORDER;
+        var widths = logPanelPreferenceModel.getAllColumnNamesAndWidths();
+        for (String name : order) {
+            boolean visible = name.equals(ChainsawConstants.MESSAGE_COL_NAME)
+                    || switch (logPanelPreferenceModel.columnMode(name)) {
+                        case Show -> true;
+                        case Hide -> false;
+                        case Auto -> detectedColumns.contains(name)
+                                && (!name.equals("SOURCE") || source == null || source.isSnapshotArchive());
+                    };
+            for (JTable target : List.of(table, searchTable)) {
+                int index = ((ChainsawCyclicBufferTableModel) target.getModel()).findColumn(name);
+                if (index < 0) continue;
+                int view = target.convertColumnIndexToView(index);
+                var columns = target.getColumnModel();
+                if (view >= 0) {
+                    if (!visible) target.removeColumn(columns.getColumn(view));
+                    continue;
                 }
-                table.addColumn(column);
+                if (!visible) continue;
+                var column = new TableColumn(
+                        index, name.equals(ChainsawConstants.TIMESTAMP_COL_NAME) ? timeColumnWidth : widths.get(name));
+                column.setHeaderValue(name);
+                if (name.equals(ChainsawConstants.LOG4J_MARKER_COL_NAME)) column.setCellEditor(markerCellEditor);
+                target.addColumn(column);
+                int last = target.getColumnCount() - 1;
+                for (int i = 0; i < last; i++) {
+                    if (order.indexOf(target.getColumnName(i)) > order.indexOf(name)) {
+                        target.moveColumn(last, i);
+                        break;
+                    }
+                }
             }
         }
+        columnsChanged = false;
+    }
+
+    private void loadColumnSettings() {
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        for (var target : List.of(table, searchTable)) {
+            var columns = target.getColumnModel();
+            while (columns.getColumnCount() > 0) target.removeColumn(columns.getColumn(0));
+        }
+        detectedColumns.add(ChainsawConstants.TIMESTAMP_COL_NAME);
+        detectedColumns.add(ChainsawConstants.LEVEL_COL_NAME);
+        updateColumns();
+        logPanelPreferenceModel.addEventListener(evt -> {
+            if (evt.getPropertyName().startsWith(LogPanelPreferenceModel.COLUMN_MODE)) {
+                updateColumns();
+            }
+        });
 
         undockedFrame.setSize(getSize());
         undockedFrame.setLocation(getBounds().x, getBounds().y);
@@ -2774,7 +2771,15 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         /*
          * EventContainer is a LoggerNameModel imp, use that for notifing
          */
-        tableModel.addLoggerName(event.m_logger);
+        if (event.m_logger != null && !event.m_logger.isBlank()) {
+            logPanelPreferenceModel.loggerDetected();
+            detectColumn("LOGGER", event.m_logger);
+            tableModel.addLoggerName(event.m_logger);
+        }
+        detectColumn("SERVICE", event.getProperty("SERVICE"));
+        detectColumn("SOURCE", event.getProperty("SOURCE"));
+        detectColumn("MARKER", event.getProperty("MARKER"));
+        logTreePanel.serviceAdded(event.getProperty("SERVICE"));
 
         filterModel.processNewLoggingEvent(event);
     }
@@ -2823,6 +2828,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                         loggingEventWrapper.getLoggingEvent().getProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME);
                 if (marker == null) {
                     loggingEventWrapper.setProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME, "set");
+                    if (detectedColumns.add("MARKER")) updateColumns();
                 } else {
                     loggingEventWrapper.removeProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME);
                 }
@@ -2846,21 +2852,91 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
     }
 
     public String getFindText() {
-        Object selectedItem = findCombo.getSelectedItem();
-        if (selectedItem == null) {
-            return "";
-        }
-        return selectedItem.toString();
+        return findCombo.getEditor().getItem().toString();
     }
 
-    public void setReceiver(ChainsawReceiver rx) {
-        receiver = rx;
-        receiver.addPropertyChangeListener(((pce) -> {
-            if (pce.getPropertyName().equals("name")) {
-                //                this.identifier = pce.getNewValue();
+    public TextLogSource getLogSource() {
+        return source;
+    }
+
+    private java.util.function.BiConsumer<ContextField, String> contextFilter;
+
+    public void setContextFilter(java.util.function.BiConsumer<ContextField, String> filter) {
+        contextFilter = filter;
+        detailView.enableContext(detailToolbar, event -> contextInspector(event).open(this), filter);
+    }
+
+    ContextInspector contextInspector(ChainsawLoggingEvent event) {
+        return new ContextInspector(event, this::showContextColumn, contextFilter);
+    }
+
+    public void showTimeline(ContextField field, String value, Runnable clear) {
+        showContextColumn(field);
+        tableModel.enableTimeline();
+        searchModel.enableTimeline();
+        table.markTimeOrder();
+        searchTable.markTimeOrder();
+        sourceBar.showRequest(field.column() + " = " + (value.isEmpty() ? "(empty)" : value), () -> {
+            clearEvents();
+            clear.run();
+        });
+    }
+
+    public void showContextColumn(ContextField field) {
+        for (var target : new JTable[] {table, searchTable}) {
+            int index = ((ChainsawCyclicBufferTableModel) target.getModel()).addContextColumn(field);
+            if (target.convertColumnIndexToView(index) >= 0) continue;
+            var column = new TableColumn(index, 165);
+            column.setHeaderValue(field.column());
+            target.addColumn(column);
+            int message = target.convertColumnIndexToView(ChainsawColumns.INDEX_MESSAGE_COL_NAME - 1);
+            if (message >= 0) target.moveColumn(target.getColumnCount() - 1, message);
+        }
+    }
+
+    public void setBatchListener(ChainsawEventBatchListener listener) {
+        batchListener = listener;
+    }
+
+    private int timeColumnWidth = 100;
+
+    private void applyTimeFormat() {
+        String pattern = logPanelPreferenceModel.isUseISO8601Format()
+                ? Constants.ISO8601_PATTERN
+                : logPanelPreferenceModel.getDateFormatPattern();
+        SimpleDateFormat format;
+        try {
+            format = new SimpleDateFormat(pattern);
+        } catch (IllegalArgumentException invalid) {
+            format = new SimpleDateFormat(Constants.ISO8601_PATTERN);
+        }
+        for (var target : List.of(renderer, searchRenderer)) {
+            target.setDateFormatter((DateFormat) format.clone());
+            target.setTimeZone(logPanelPreferenceModel.getDateFormatTimeZone());
+        }
+        timeColumnWidth = Math.max(
+                100,
+                table.getFontMetrics(new Font(Font.MONOSPACED, Font.PLAIN, 12)).stringWidth(format.format(new Date()))
+                        + 16);
+        for (var target : List.of(table, searchTable)) {
+            int view = target.convertColumnIndexToView(ChainsawColumns.INDEX_TIMESTAMP_COL_NAME - 1);
+            if (view >= 0) {
+                var column = target.getColumnModel().getColumn(view);
+                column.setPreferredWidth(timeColumnWidth);
+                column.setWidth(timeColumnWidth);
             }
-        }));
-        receiver.addChainsawEventBatchListener(this);
+            target.repaint();
+        }
+    }
+
+    public void setLogSource(TextLogSource input) {
+        source = input;
+        // Old tabs persist the bundled default. Keep explicit "Time only" and custom formats.
+        if (input.isDocker() && Constants.SIMPLE_TIME_PATTERN.equals(logPanelPreferenceModel.getDateFormatPattern())) {
+            logPanelPreferenceModel.setDateFormatPattern(LogPanelPreferenceModel.ISO8601);
+        }
+        sourceBar.showSource(input);
+        source.addChainsawEventBatchListener(this);
     }
 
     public void receiveChainsawEventBatch(List<ChainsawLoggingEvent> events) {
@@ -2868,11 +2944,11 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             /*
              * if this panel is paused, we totally ignore events
              */
-            if (isPaused()) {
+            if (closed || isPaused()) {
                 return;
             }
             final int selectedRow = table.getSelectedRow();
-            final int startingRow = table.getRowCount();
+            int startingRow = table.getRowCount();
             final LoggingEventWrapper selectedEvent;
             if (selectedRow >= 0) {
                 selectedEvent = tableModel.getRow(selectedRow);
@@ -2880,197 +2956,106 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 selectedEvent = null;
             }
 
-            final int startingSearchRow = searchTable.getRowCount();
+            int startingSearchRow = searchTable.getRowCount();
 
-            boolean rowAdded = false;
-            boolean searchRowAdded = false;
-
-            int addedRowCount = 0;
-            int searchAddedRowCount = 0;
-
-            for (ChainsawLoggingEvent event1 : events) {
-                // create two separate loggingEventWrappers (main table and search table), as they have different info
-                // on display state
-                LoggingEventWrapper loggingEventWrapper1 = new LoggingEventWrapper(event1);
-                // if the clearTableExpressionRule is not null, evaluate & clear the table if it matches
-                if (clearTableExpressionRule != null && clearTableExpressionRule.evaluate(event1, null)) {
-                    logger.info("clear table expression matched - clearing table - matching event msg - "
-                            + event1.m_message);
+            List<LoggingEventWrapper> rows = new ArrayList<>(events.size());
+            for (ChainsawLoggingEvent event : events) {
+                if (clearTableExpressionRule != null && clearTableExpressionRule.evaluate(event, null)) {
                     clearEvents();
+                    rows.clear();
+                    startingRow = 0;
+                    startingSearchRow = 0;
                 }
-
-                updateOtherModels(event1);
-                boolean isCurrentRowAdded = tableModel.isAddRow(loggingEventWrapper1);
-                if (isCurrentRowAdded) {
-                    addedRowCount++;
-                }
-                rowAdded = rowAdded || isCurrentRowAdded;
-
-                // create a new loggingEventWrapper via copy constructor to ensure same IDs
-                LoggingEventWrapper loggingEventWrapper2 = new LoggingEventWrapper(loggingEventWrapper1);
-                boolean isSearchCurrentRowAdded = searchModel.isAddRow(loggingEventWrapper2);
-                if (isSearchCurrentRowAdded) {
-                    searchAddedRowCount++;
-                }
-                searchRowAdded = searchRowAdded || isSearchCurrentRowAdded;
+                var row = new LoggingEventWrapper(event);
+                if (!tableModel.isOversized(row)) updateOtherModels(event);
+                rows.add(row);
             }
-            // fire after adding all events
+            int addedRowCount = tableModel.addRows(rows);
+            // Copy after assigning IDs. Each view needs its own display state.
+            rows.replaceAll(LoggingEventWrapper::new);
+            int searchAddedRowCount = searchModel.addRows(rows);
+            if (columnsChanged) updateColumns();
+            boolean rowAdded = addedRowCount > 0;
+            boolean searchRowAdded = searchAddedRowCount > 0;
+            long skipped = tableModel.getOversizedCount();
+            if (skipped > 0) {
+                retentionWarning.setText("Events above the history byte limit skipped: " + skipped);
+                retentionWarning.setVisible(true);
+            }
+            // An unmatched arrival can still evict a visible row.
+            rowAdded |= tableModel.getRowCount() != startingRow;
+            searchRowAdded |= searchModel.getRowCount() != startingSearchRow;
             if (rowAdded) {
-                tableModel.fireTableEvent(startingRow, startingRow + addedRowCount, addedRowCount);
+                // A rolling update can put a different event at the old index before selection moves.
+                detailPaneUpdater.restoringSelection = !isScrollToBottom() && selectedEvent != null;
+                try {
+                    tableModel.fireTableEvent(startingRow, startingRow + addedRowCount, addedRowCount);
+                    if (tableModel.isSortEnabled()) tableModel.sort();
+                    if (detailPaneUpdater.restoringSelection) {
+                        int newIndex = tableModel.getRowIndex(selectedEvent);
+                        if (newIndex >= 0) table.setRowSelectionInterval(newIndex, newIndex);
+                        else table.clearSelection();
+                    }
+                } finally {
+                    detailPaneUpdater.restoringSelection = false;
+                }
+                detailPaneUpdater.setSelectedRow(table.getSelectedRow());
             }
             if (searchRowAdded) {
                 searchModel.fireTableEvent(
                         startingSearchRow, startingSearchRow + searchAddedRowCount, searchAddedRowCount);
+                if (searchModel.isSortEnabled()) searchModel.sort();
             }
-
-            // tell the model to notify the count listeners
             tableModel.notifyCountListeners();
-
-            if (rowAdded) {
-                if (tableModel.isSortEnabled()) {
-                    tableModel.sort();
-                }
-
-                // always update detail pane (since we may be using a cyclic buffer which is full)
-                detailPaneUpdater.setSelectedRow(table.getSelectedRow());
-            }
-
-            if (searchRowAdded) {
-                if (searchModel.isSortEnabled()) {
-                    searchModel.sort();
-                }
-            }
-
-            if (!isScrollToBottom() && selectedEvent != null) {
-                final int newIndex = tableModel.getRowIndex(selectedEvent);
-                if (newIndex >= 0) {
-                    // Don't scroll, just maintain selection...
-                    table.setRowSelectionInterval(newIndex, newIndex);
-                }
+            if (batchListener != null) {
+                batchListener.receiveChainsawEventBatch(events);
             }
         });
     }
 
-    /**
-     * This class receives notification when the Refine focus or find field is
-     * updated, where a background thread periodically wakes up and checks if
-     * they have stopped typing yet. This ensures that the filtering of the
-     * model is not done for every single character typed.
-     *
-     * @author Paul Smith psmith
-     */
     private final class DelayedTextDocumentListener implements DocumentListener {
-        private static final long CHECK_PERIOD = 1000;
         private final JTextField textField;
-        private long lastTimeStamp = System.currentTimeMillis();
-        private final Thread delayThread;
         private final String defaultToolTip;
-        private String lastText = "";
+        private final javax.swing.Timer timer = new javax.swing.Timer(200, event -> setFilter());
 
-        private DelayedTextDocumentListener(final JTextField textFeld) {
-            super();
-            this.textField = textFeld;
-            this.defaultToolTip = textFeld.getToolTipText();
-
-            this.delayThread = new Thread(() -> {
-                while (true) {
-                    try {
-                        Thread.sleep(CHECK_PERIOD);
-                    } catch (InterruptedException e) {
-                    }
-
-                    if ((System.currentTimeMillis() - lastTimeStamp) < CHECK_PERIOD) {
-                        // They typed something since the last check. we ignor
-                        // this for a sample period
-                        //                logger.debug("Typed something since the last check");
-                    } else if ((System.currentTimeMillis() - lastTimeStamp) < (2 * CHECK_PERIOD)) {
-                        // they stopped typing recently, but have stopped for at least
-                        // 1 sample period. lets apply the filter
-                        //                logger.debug("Typed something recently applying filter");
-                        if (!(textFeld.getText().trim().equals(lastText.trim()))) {
-                            lastText = textFeld.getText();
-                            EventQueue.invokeLater(DelayedTextDocumentListener.this::setFilter);
-                        }
-                    } else {
-                        // they stopped typing a while ago, let's forget about it
-                        //                logger.debug(
-                        //                  "They stoppped typing a while ago, assuming filter has been applied");
-                    }
-                }
-            });
-
-            delayThread.setPriority(Thread.MIN_PRIORITY);
-            delayThread.start();
+        DelayedTextDocumentListener(JTextField textField) {
+            this.textField = textField;
+            defaultToolTip = textField.getToolTipText();
+            timer.setRepeats(false);
         }
 
-        /**
-         * Update timestamp
-         *
-         * @param e
-         */
-        public void insertUpdate(DocumentEvent e) {
+        public void insertUpdate(DocumentEvent event) {
             notifyChange();
         }
 
-        /**
-         * Update timestamp
-         *
-         * @param e
-         */
-        public void removeUpdate(DocumentEvent e) {
+        public void removeUpdate(DocumentEvent event) {
             notifyChange();
         }
 
-        /**
-         * Update timestamp
-         *
-         * @param e
-         */
-        public void changedUpdate(DocumentEvent e) {
+        public void changedUpdate(DocumentEvent event) {
             notifyChange();
         }
 
-        /**
-         * Update timestamp
-         */
         private void notifyChange() {
-            this.lastTimeStamp = System.currentTimeMillis();
+            if (requestedRefine != refineRule) {
+                requestRefine(refineRule);
+            }
+            timer.restart();
         }
 
-        /**
-         * Update refinement rule based on the entered expression.
-         */
         private void setFilter() {
-            if (textField.getText().trim().isEmpty()) {
-                // reset background color in case we were previously an invalid expression
-                textField.setBackground(UIManager.getColor("TextField.background"));
-                tableRuleMediator.setFilterRule(null);
-                searchRuleMediator.setFilterRule(null);
+            String text = textField.getText();
+            try {
+                if (text.equals(currentFindRuleText)) {
+                    requestRefine(requestedFind);
+                } else {
+                    requestRefine(text.isBlank() ? null : new PanelSearch.Query(ExpressionRule.getRule(text)));
+                }
                 textField.setToolTipText(defaultToolTip);
-                if (findRule != null) {
-                    currentSearchMatchCount = tableModel.getSearchMatchCount();
-                    statusBar.setSearchMatchCount(currentSearchMatchCount, getIdentifier());
-                }
-            } else {
-                try {
-                    tableRuleMediator.setFilterRule(ExpressionRule.getRule(textField.getText()));
-                    searchRuleMediator.setFilterRule(ExpressionRule.getRule(textField.getText()));
-                    textField.setToolTipText(defaultToolTip);
-                    if (findRule != null) {
-                        currentSearchMatchCount = tableModel.getSearchMatchCount();
-                        statusBar.setSearchMatchCount(currentSearchMatchCount, getIdentifier());
-                    }
-                    // valid expression, reset background color in case we were previously an invalid expression
-                    textField.setBackground(UIManager.getColor("TextField.background"));
-                } catch (IllegalArgumentException iae) {
-                    // invalid expression, change background of the field
-                    textField.setToolTipText(iae.getMessage());
-                    textField.setBackground(ChainsawConstants.INVALID_EXPRESSION_BACKGROUND);
-                    if (findRule != null) {
-                        currentSearchMatchCount = tableModel.getSearchMatchCount();
-                        statusBar.setSearchMatchCount(currentSearchMatchCount, getIdentifier());
-                    }
-                }
+                textField.setBackground(UIManager.getColor("TextField.background"));
+            } catch (IllegalArgumentException ex) {
+                textField.setToolTipText(ex.getMessage());
+                textField.setBackground(ChainsawConstants.INVALID_EXPRESSION_BACKGROUND);
             }
         }
     }
@@ -3098,6 +3083,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                                 .getProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME);
                         if (marker == null) {
                             loggingEventWrapper.setProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME, "set");
+                            if (detectedColumns.add("MARKER")) updateColumns();
                         } else {
                             loggingEventWrapper.removeProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME);
                         }
@@ -3208,7 +3194,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         private int selectedRow = -1;
         int lastRow = -1;
 
-        private DetailPaneUpdater() {}
+        private boolean restoringSelection;
 
         /**
          * Update detail pane to display information about the LoggingEvent at index row
@@ -3233,6 +3219,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          * Update detail pane
          */
         private void updateDetailPane(boolean force) {
+            if (restoringSelection) return;
             /*
              * Don't bother doing anything if it's not visible. Note: the isVisible() method on
              * Component is not really accurate here because when the button to toggle display of
@@ -3242,43 +3229,14 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 return;
             }
 
-            LoggingEventWrapper loggingEventWrapper = null;
-            if (force || (selectedRow != -1 && (lastRow != selectedRow))) {
-                loggingEventWrapper = tableModel.getRow(selectedRow);
-
-                if (loggingEventWrapper != null) {
-                    final StringBuilder buf = new StringBuilder();
-                    buf.append(detailLayout.format(loggingEventWrapper.getLoggingEvent()));
-                    if (buf.length() > 0) {
-                        try {
-                            final Document doc = detail.getEditorKit().createDefaultDocument();
-                            detail.getEditorKit().read(new StringReader(buf.toString()), doc, 0);
-
-                            SwingHelper.invokeOnEDT(() -> {
-                                detail.setDocument(doc);
-                                JTextComponentFormatter.applySystemFontAndSize(detail);
-                                detail.setCaretPosition(0);
-                                lastRow = selectedRow;
-                            });
-                        } catch (Exception e) {
-                        }
-                    }
+            SwingHelper.invokeOnEDT(() -> {
+                if (!force && lastRow == selectedRow) {
+                    return;
                 }
-            }
-
-            if (loggingEventWrapper == null && (lastRow != selectedRow)) {
-                try {
-                    final Document doc = detail.getEditorKit().createDefaultDocument();
-                    detail.getEditorKit().read(new StringReader("<html>Nothing selected</html>"), doc, 0);
-                    SwingHelper.invokeOnEDT(() -> {
-                        detail.setDocument(doc);
-                        JTextComponentFormatter.applySystemFontAndSize(detail);
-                        detail.setCaretPosition(0);
-                        lastRow = selectedRow;
-                    });
-                } catch (Exception e) {
-                }
-            }
+                var row = selectedRow < 0 ? null : tableModel.getRow(selectedRow);
+                detailView.showEvent(row == null ? null : row.getLoggingEvent());
+                lastRow = selectedRow;
+            });
         }
 
         /**
@@ -3288,57 +3246,6 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          */
         public void propertyChange(PropertyChangeEvent arg0) {
             SwingUtilities.invokeLater(() -> updateDetailPane(true));
-        }
-    }
-
-    private class ThrowableDisplayMouseAdapter extends MouseAdapter {
-        private JTable throwableTable;
-        private EventContainer throwableEventContainer;
-        final JDialog detailDialog;
-        final JEditorPane detailArea;
-
-        public ThrowableDisplayMouseAdapter(JTable throwableTable, EventContainer throwableEventContainer) {
-            this.throwableTable = throwableTable;
-            this.throwableEventContainer = throwableEventContainer;
-
-            detailDialog = new JDialog((JFrame) null, true);
-            Container container = detailDialog.getContentPane();
-            detailArea = new JEditorPane();
-            JTextComponentFormatter.applySystemFontAndSize(detailArea);
-            detailArea.setEditable(false);
-            Dimension screenDimension = Toolkit.getDefaultToolkit().getScreenSize();
-            detailArea.setPreferredSize(new Dimension(screenDimension.width / 2, screenDimension.height / 2));
-            container.setLayout(new BoxLayout(container, BoxLayout.Y_AXIS));
-            container.add(new JScrollPane(detailArea));
-
-            detailDialog.pack();
-        }
-
-        public void mouseClicked(MouseEvent e) {
-            /*
-                        TableColumn column = throwableTable.getColumnModel().getColumn(throwableTable.columnAtPoint(e.getPoint()));
-                        if (!column.getHeaderValue().toString().toUpperCase().equals(ChainsawColumns.getColumnName(ChainsawColumns.INDEX_THROWABLE_COL_NAME))) {
-                            return;
-                        }
-
-                        LoggingEventWrapper loggingEventWrapper = throwableEventContainer.getRow(throwableTable.getSelectedRow());
-            */
-
-            // throwable string representation may be a length-one empty array
-            //            String[] ti = loggingEventWrapper.getLoggingEvent().getThrowableStrRep();
-            //            if (ti != null && ti.length > 0 && (!(ti.length == 1 && ti[0].isEmpty()))) {
-            //                detailDialog.setTitle(throwableTable.getColumnName(throwableTable.getSelectedColumn()) + "
-            // detail...");
-            //                StringBuilder buf = new StringBuilder();
-            //                buf.append(loggingEventWrapper.getLoggingEvent().getMessage());
-            //                buf.append("\n");
-            //                for (String aTi : ti) {
-            //                    buf.append(aTi).append("\n    ");
-            //                }
-            //
-            //                detailArea.setText(buf.toString());
-            //                SwingHelper.invokeOnEDT(() -> centerAndSetVisible(detailDialog));
-            //            }
         }
     }
 
@@ -3438,91 +3345,33 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
     }
 
     private class EventTimeDeltaMatchThumbnail extends AbstractEventMatchThumbnail {
+        private BitSet gaps;
+
         public EventTimeDeltaMatchThumbnail() {
-            super();
-            initializeLists();
+            tableModel.addTableModelListener(e -> {
+                gaps = null;
+                if (getToolTipText() != null) setToolTipText(null);
+            });
         }
 
-        boolean primaryMatches(ThumbnailLoggingEventWrapper wrapper) {
-            String millisDelta = wrapper.loggingEventWrapper
-                    .getLoggingEvent()
-                    .getProperty(ChainsawConstants.MILLIS_DELTA_COL_NAME_LOWERCASE);
-            if (millisDelta != null && !millisDelta.trim().isEmpty()) {
-                long millisDeltaLong = Long.parseLong(millisDelta);
-                // arbitrary
-                return millisDeltaLong >= 1000;
-            }
-            return false;
-        }
-
-        boolean secondaryMatches(ThumbnailLoggingEventWrapper wrapper) {
-            // secondary is not used
-            return false;
-        }
-
-        private void initializeLists() {
-            secondaryList.clear();
-            primaryList.clear();
-
-            int i = 0;
-            for (Object o : tableModel.getFilteredEvents()) {
-                LoggingEventWrapper loggingEventWrapper = (LoggingEventWrapper) o;
-                ThumbnailLoggingEventWrapper wrapper = new ThumbnailLoggingEventWrapper(i, loggingEventWrapper);
-                i++;
-                // only add if there is a color defined
-                if (primaryMatches(wrapper)) {
-                    primaryList.add(wrapper);
+        @Override
+        ThumbnailLoggingEventWrapper getClosestRow(int target) {
+            // Only pointer interaction needs gap positions. Never retain the events themselves.
+            if (gaps == null) {
+                int size = tableModel.getRowCount();
+                gaps = new BitSet(size);
+                for (int i = 0; i < size; i++) {
+                    var row = tableModel.getRow(i);
+                    if (row == null) break;
+                    String delta = row.getLoggingEvent().getProperty(ChainsawConstants.MILLIS_DELTA_COL_NAME_LOWERCASE);
+                    if (delta != null && !delta.isBlank() && Long.parseLong(delta) >= 1000) gaps.set(i);
                 }
             }
-            revalidate();
-            repaint();
-        }
-
-        public void paintComponent(Graphics g) {
-            super.paintComponent(g);
-
-            int rowCount = table.getRowCount();
-            if (rowCount == 0) {
-                return;
-            }
-            // use event pane height as reference height - max component height will be extended by event height if
-            // last row is rendered, so subtract here
-            int height = eventsPane.getHeight();
-            int maxHeight = Math.min(maxEventHeight, (height / rowCount));
-            int minHeight = Math.max(1, maxHeight);
-            int componentHeight = height - minHeight;
-            int eventHeight = minHeight;
-
-            // draw all events
-            for (Object aPrimaryList : primaryList) {
-                ThumbnailLoggingEventWrapper wrapper = (ThumbnailLoggingEventWrapper) aPrimaryList;
-                if (primaryMatches(wrapper)) {
-                    float ratio = (wrapper.rowNum / (float) rowCount);
-                    //                System.out.println("error - ratio: " + ratio + ", component height: " +
-                    // componentHeight);
-                    int verticalLocation = (int) (componentHeight * ratio);
-
-                    int startX = 1;
-                    int width = getWidth() - (startX * 2);
-                    // max out at 50, min 2...
-                    String millisDelta = wrapper.loggingEventWrapper
-                            .getLoggingEvent()
-                            .getProperty(ChainsawConstants.MILLIS_DELTA_COL_NAME_LOWERCASE);
-                    long millisDeltaLong = Long.parseLong(millisDelta);
-                    long delta = Math.min(ChainsawConstants.MILLIS_DELTA_RENDERING_HEIGHT_MAX, Math.max(0, (long)
-                            (millisDeltaLong * ChainsawConstants.MILLIS_DELTA_RENDERING_FACTOR)));
-                    float widthMaxMillisDeltaRenderRatio =
-                            ((float) width / ChainsawConstants.MILLIS_DELTA_RENDERING_HEIGHT_MAX);
-                    int widthToUse = Math.max(2, (int) (delta * widthMaxMillisDeltaRenderRatio));
-                    eventHeight = Math.min(maxEventHeight, eventHeight + 3);
-                    //                            eventHeight = maxEventHeight;
-                    //                    drawEvent(applicationPreferenceModel.getDeltaColor(), (verticalLocation -
-                    // eventHeight + 1), eventHeight, g, startX, widthToUse);
-                    //                System.out.println("painting error - rownum: " + wrapper.rowNum + ", location: " +
-                    // verticalLocation + ", height: " + eventHeight + ", component height: " + componentHeight + ", row
-                    // count: " + rowCount);
-                }
-            }
+            int before = gaps.previousSetBit(target);
+            int after = gaps.nextSetBit(target);
+            int index = before < 0 || (after >= 0 && after - target < target - before) ? after : before;
+            var row = index < 0 ? null : tableModel.getRow(index);
+            return row == null ? null : new ThumbnailLoggingEventWrapper(index, row);
         }
     }
 
@@ -3531,34 +3380,91 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         public ColorizedEventAndSearchMatchThumbnail() {
             super();
             configureColors();
+            tableModel.addTableModelListener(e -> {
+                boolean hadMarks = !primaryList.isEmpty() || !secondaryList.isEmpty();
+                int size = tableModel.getRowCount();
+                int first = Math.max(0, e.getFirstRow());
+                int last = Math.min(e.getLastRow(), size - 1);
+                if (e.getType() == TableModelEvent.DELETE || e.getFirstRow() < 0) {
+                    first = 0;
+                    last = size - 1;
+                }
+                if (e instanceof ChainsawCyclicBufferTableModel.RollingUpdate update) {
+                    shiftMarks(primaryList, update.removedRows());
+                    shiftMarks(secondaryList, update.removedRows());
+                    first = size - update.removedRows();
+                } else if (first == 0 && last == size - 1) {
+                    primaryList.clear();
+                    secondaryList.clear();
+                } else if (e.getType() != TableModelEvent.INSERT) {
+                    int from = first;
+                    int to = last;
+                    primaryList.removeIf(mark -> mark.rowNum >= size || (mark.rowNum >= from && mark.rowNum <= to));
+                    secondaryList.removeIf(mark -> mark.rowNum >= size || (mark.rowNum >= from && mark.rowNum <= to));
+                }
+                for (int i = first; i <= last; i++) {
+                    LoggingEventWrapper row = tableModel.getRow(i);
+                    if (row == null) break;
+                    addMarks(i, row);
+                }
+                // A single-row edit can append a mark before the end of the visible history.
+                if (last < size - 1) {
+                    primaryList.sort(Comparator.comparingInt(mark -> mark.rowNum));
+                    secondaryList.sort(Comparator.comparingInt(mark -> mark.rowNum));
+                }
+                // Marker positions depend on the row count, but the strip's size is fixed.
+                if (hadMarks || !primaryList.isEmpty() || !secondaryList.isEmpty()) {
+                    repaint();
+                }
+            });
         }
 
-        boolean primaryMatches(ThumbnailLoggingEventWrapper wrapper) {
-            return !wrapper.loggingEventWrapper
-                    .getColorRuleBackground()
-                    .equals(ChainsawConstants.COLOR_DEFAULT_BACKGROUND);
+        @Override
+        ThumbnailLoggingEventWrapper getClosestRow(int rowToSelect) {
+            ThumbnailLoggingEventWrapper closestRow = null;
+            int rowDelta = Integer.MAX_VALUE;
+            for (Object aSecondaryList : secondaryList) {
+                ThumbnailLoggingEventWrapper event = (ThumbnailLoggingEventWrapper) aSecondaryList;
+                int newRowDelta = Math.abs(rowToSelect - event.rowNum);
+                if (newRowDelta < rowDelta) {
+                    closestRow = event;
+                    rowDelta = newRowDelta;
+                }
+            }
+            for (Object aPrimaryList : primaryList) {
+                ThumbnailLoggingEventWrapper event = (ThumbnailLoggingEventWrapper) aPrimaryList;
+                int newRowDelta = Math.abs(rowToSelect - event.rowNum);
+                if (newRowDelta < rowDelta) {
+                    closestRow = event;
+                    rowDelta = newRowDelta;
+                }
+            }
+            return closestRow;
         }
 
-        boolean secondaryMatches(ThumbnailLoggingEventWrapper wrapper) {
-            return wrapper.loggingEventWrapper.isSearchMatch();
+        private void shiftMarks(List<ThumbnailLoggingEventWrapper> marks, int removed) {
+            int expired = 0;
+            while (expired < marks.size() && marks.get(expired).rowNum < removed) expired++;
+            if (expired > 0) marks.subList(0, expired).clear();
+            for (var mark : marks) mark.rowNum -= removed;
+        }
+
+        private void addMarks(int index, LoggingEventWrapper row) {
+            // Each list shifts its own positions, even when the same event matches both.
+            if (!row.getColorRuleBackground().equals(ChainsawConstants.COLOR_DEFAULT_BACKGROUND)) {
+                primaryList.add(new ThumbnailLoggingEventWrapper(index, row));
+            }
+            if (row.isSearchMatch()) {
+                secondaryList.add(new ThumbnailLoggingEventWrapper(index, row));
+            }
         }
 
         private void configureColors() {
             secondaryList.clear();
             primaryList.clear();
-
-            int i = 0;
-            for (Object o : tableModel.getFilteredEvents()) {
-                LoggingEventWrapper loggingEventWrapper = (LoggingEventWrapper) o;
-                ThumbnailLoggingEventWrapper wrapper = new ThumbnailLoggingEventWrapper(i, loggingEventWrapper);
-                if (secondaryMatches(wrapper)) {
-                    secondaryList.add(wrapper);
-                }
-                i++;
-                // only add if there is a color defined
-                if (primaryMatches(wrapper)) {
-                    primaryList.add(wrapper);
-                }
+            int index = 0;
+            for (var row : tableModel.getFilteredEvents()) {
+                addMarks(index++, row);
             }
             revalidate();
             repaint();
@@ -3579,94 +3485,40 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             int componentHeight = height - minHeight;
             int eventHeight = minHeight;
 
-            // draw all non error/warning/marker events
-            for (Object aPrimaryList1 : primaryList) {
-                ThumbnailLoggingEventWrapper wrapper = (ThumbnailLoggingEventWrapper) aPrimaryList1;
-                if (!wrapper.loggingEventWrapper
-                        .getColorRuleBackground()
-                        .equals(ChainsawConstants.COLOR_DEFAULT_BACKGROUND)) {
-                    if (wrapper.loggingEventWrapper.getLoggingEvent().m_level.ordinal() < Level.WARN.ordinal()
-                            && wrapper.loggingEventWrapper
-                                            .getLoggingEvent()
-                                            .getProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME)
-                                    == null) {
-                        float ratio = (wrapper.rowNum / (float) rowCount);
-                        //                System.out.println("error - ratio: " + ratio + ", component height: " +
-                        // componentHeight);
-                        int verticalLocation = (int) (componentHeight * ratio);
-
-                        int startX = 1;
-                        int width = getWidth() - (startX * 2);
-
-                        drawEvent(
-                                wrapper.loggingEventWrapper.getColorRuleBackground(),
-                                verticalLocation,
-                                eventHeight,
-                                g,
-                                startX,
-                                width);
-                        //                System.out.println("painting error - rownum: " + wrapper.rowNum + ", location:
-                        // " + verticalLocation + ", height: " + eventHeight + ", component height: " + componentHeight
-                        // + ", row count: " + rowCount);
-                    }
+            var marks = new OverviewMarks(g);
+            int width = getWidth() - 2;
+            // Keep the original layer order. The lists also serve hit testing and must retain every event.
+            for (var wrapper : primaryList) {
+                var row = wrapper.loggingEventWrapper;
+                var event = row.getLoggingEvent();
+                Color color = row.getColorRuleBackground();
+                if (!color.equals(ChainsawConstants.COLOR_DEFAULT_BACKGROUND)
+                        && event.m_level.ordinal() < Level.WARN.ordinal()
+                        && event.getProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME) == null) {
+                    int location = (int) (componentHeight * (wrapper.rowNum / (float) rowCount));
+                    marks.add(color, location, eventHeight, width);
                 }
             }
 
-            // draw warnings, error, fatal & markers last (full width)
-            for (Object aPrimaryList : primaryList) {
-                ThumbnailLoggingEventWrapper wrapper = (ThumbnailLoggingEventWrapper) aPrimaryList;
-                if (!wrapper.loggingEventWrapper
-                        .getColorRuleBackground()
-                        .equals(ChainsawConstants.COLOR_DEFAULT_BACKGROUND)) {
-                    if (wrapper.loggingEventWrapper.getLoggingEvent().m_level.ordinal() >= Level.WARN.ordinal()
-                            || wrapper.loggingEventWrapper
-                                            .getLoggingEvent()
-                                            .getProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME)
-                                    != null) {
-                        float ratio = (wrapper.rowNum / (float) rowCount);
-                        //                System.out.println("error - ratio: " + ratio + ", component height: " +
-                        // componentHeight);
-                        int verticalLocation = (int) (componentHeight * ratio);
-
-                        int startX = 1;
-                        int width = getWidth() - (startX * 2);
-                        // narrow the color a bit if level is less than warn
-                        // make warnings, errors a little taller
-
-                        eventHeight = Math.min(maxEventHeight, eventHeight + 3);
-                        //                            eventHeight = maxEventHeight;
-
-                        drawEvent(
-                                wrapper.loggingEventWrapper.getColorRuleBackground(),
-                                (verticalLocation - eventHeight + 1),
-                                eventHeight,
-                                g,
-                                startX,
-                                width);
-                        //                System.out.println("painting error - rownum: " + wrapper.rowNum + ", location:
-                        // " + verticalLocation + ", height: " + eventHeight + ", component height: " + componentHeight
-                        // + ", row count: " + rowCount);
-                    }
+            // Errors, warnings and markers cover ordinary events.
+            for (var wrapper : primaryList) {
+                var row = wrapper.loggingEventWrapper;
+                var event = row.getLoggingEvent();
+                Color color = row.getColorRuleBackground();
+                if (!color.equals(ChainsawConstants.COLOR_DEFAULT_BACKGROUND)
+                        && (event.m_level.ordinal() >= Level.WARN.ordinal()
+                                || event.getProperty(ChainsawConstants.LOG4J_MARKER_COL_NAME) != null)) {
+                    int location = (int) (componentHeight * (wrapper.rowNum / (float) rowCount));
+                    eventHeight = Math.min(maxEventHeight, eventHeight + 3);
+                    marks.add(color, location - eventHeight + 1, eventHeight, width);
                 }
             }
 
-            for (Object aSecondaryList : secondaryList) {
-                ThumbnailLoggingEventWrapper wrapper = (ThumbnailLoggingEventWrapper) aSecondaryList;
-                float ratio = (wrapper.rowNum / (float) rowCount);
-                //                System.out.println("warning - ratio: " + ratio + ", component height: " +
-                // componentHeight);
-                int verticalLocation = (int) (componentHeight * ratio);
-
-                int startX = 1;
-                int width = getWidth() - (startX * 2);
-                width = (width / 2);
-
-                // use black for search indicator in the 'gutter'
-                drawEvent(Color.BLACK, verticalLocation, eventHeight, g, startX, width);
-                //                System.out.println("painting warning - rownum: " + wrapper.rowNum + ", location: " +
-                // verticalLocation + ", height: " + eventHeight + ", component height: " + componentHeight + ", row
-                // count: " + rowCount);
+            for (var wrapper : secondaryList) {
+                int location = (int) (componentHeight * (wrapper.rowNum / (float) rowCount));
+                marks.add(Color.BLACK, location, eventHeight, width / 2);
             }
+            marks.flush();
         }
     }
 
@@ -3704,130 +3556,9 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                     }
                 }
             });
-
-            tableModel.addTableModelListener(e -> {
-                int firstRow = e.getFirstRow();
-                // lastRow may be Integer.MAX_VALUE..if so, set lastRow to rowcount - 1 (so rowcount may be negative
-                // here, which will bypass for loops below)
-                int lastRow = Math.min(e.getLastRow(), table.getRowCount() - 1);
-                // clear everything if we got an event w/-1 for first or last row
-                if (firstRow < 0 || lastRow < 0) {
-                    primaryList.clear();
-                    secondaryList.clear();
-                }
-
-                //                    System.out.println("lastRow: " + lastRow + ", first row: " + firstRow + ",
-                // original last row: " + e.getLastRow() + ", type: " + e.getType());
-
-                List displayedEvents = tableModel.getFilteredEvents();
-                if (e.getType() == TableModelEvent.INSERT) {
-                    //                        System.out.println("insert - current warnings: " + warnings.size() + ",
-                    // errors: " + errors.size() + ", first row: " + firstRow + ", last row: " + lastRow);
-                    for (int i = firstRow; i < lastRow; i++) {
-                        LoggingEventWrapper event = (LoggingEventWrapper) displayedEvents.get(i);
-                        ThumbnailLoggingEventWrapper wrapper = new ThumbnailLoggingEventWrapper(i, event);
-                        if (secondaryMatches(wrapper)) {
-                            secondaryList.add(wrapper);
-                            //                                System.out.println("added warning: " + i + " - " +
-                            // event.getLevel());
-                        }
-                        if (primaryMatches(wrapper)) {
-                            // add to this one
-                            primaryList.add(wrapper);
-                        }
-                        //                                System.out.println("added error: " + i + " - " +
-                        // event.getLevel());
-                    }
-                    //                        System.out.println("insert- new warnings: " + warnings + ", errors: " +
-                    // errors);
-
-                    // run evaluation on rows & add to list
-                } else if (e.getType() == TableModelEvent.DELETE) {
-                    // find each eventwrapper with an id in the deleted range and remove it...
-                    //                        System.out.println("delete- current warnings: " + warnings.size() + ",
-                    // errors: " + errors.size() + ", first row: " + firstRow + ", last row: " + lastRow + ", displayed
-                    // event count: " + displayedEvents.size() );
-                    for (Iterator<ThumbnailLoggingEventWrapper> iter = secondaryList.iterator(); iter.hasNext(); ) {
-                        ThumbnailLoggingEventWrapper wrapper = iter.next();
-                        if ((wrapper.rowNum >= firstRow) && (wrapper.rowNum <= lastRow)) {
-                            //                                System.out.println("deleting find: " + wrapper);
-                            iter.remove();
-                        }
-                    }
-                    for (Iterator<ThumbnailLoggingEventWrapper> iter = primaryList.iterator(); iter.hasNext(); ) {
-                        ThumbnailLoggingEventWrapper wrapper = iter.next();
-                        if ((wrapper.rowNum >= firstRow) && (wrapper.rowNum <= lastRow)) {
-                            //                                System.out.println("deleting error: " + wrapper);
-                            iter.remove();
-                        }
-                    }
-                    //                        System.out.println("delete- new warnings: " + warnings.size() + ", errors:
-                    // " + errors.size());
-
-                    // remove any matching rows
-                } else if (e.getType() == TableModelEvent.UPDATE) {
-                    //                        System.out.println("update - about to delete old warnings in range: " +
-                    // firstRow + " to " + lastRow + ", current warnings: " + warnings.size() + ", errors: " +
-                    // errors.size());
-                    // find each eventwrapper with an id in the deleted range and remove it...
-                    for (Iterator<ThumbnailLoggingEventWrapper> iter = secondaryList.iterator(); iter.hasNext(); ) {
-                        ThumbnailLoggingEventWrapper wrapper = iter.next();
-                        if ((wrapper.rowNum >= firstRow) && (wrapper.rowNum <= lastRow)) {
-                            //                                System.out.println("update - deleting warning: " +
-                            // wrapper);
-                            iter.remove();
-                        }
-                    }
-                    for (Iterator<ThumbnailLoggingEventWrapper> iter = primaryList.iterator(); iter.hasNext(); ) {
-                        ThumbnailLoggingEventWrapper wrapper = iter.next();
-                        if ((wrapper.rowNum >= firstRow) && (wrapper.rowNum <= lastRow)) {
-                            //                                System.out.println("update - deleting error: " + wrapper);
-                            iter.remove();
-                        }
-                    }
-                    //                        System.out.println("update - after deleting old warnings in range: " +
-                    // firstRow + " to " + lastRow + ", new warnings: " + warnings.size() + ", errors: " +
-                    // errors.size());
-                    // NOTE: for update, we need to do i<= lastRow
-                    for (int i = firstRow; i <= lastRow; i++) {
-                        LoggingEventWrapper event = (LoggingEventWrapper) displayedEvents.get(i);
-                        ThumbnailLoggingEventWrapper wrapper = new ThumbnailLoggingEventWrapper(i, event);
-                        //                                System.out.println("update - adding error: " + i + ", event: "
-                        // + event.getMessage());
-                        // only add event to thumbnail if there is a color
-                        if (primaryMatches(wrapper)) {
-                            // !wrapper.loggingEvent.getColorRuleBackground().equals(ChainsawConstants.COLOR_DEFAULT_BACKGROUND)
-                            primaryList.add(wrapper);
-                        } else {
-                            primaryList.remove(wrapper);
-                        }
-
-                        if (secondaryMatches(wrapper)) {
-                            // event.isSearchMatch())
-                            //                                System.out.println("update - adding marker: " + i + ",
-                            // event: " + event.getMessage());
-                            secondaryList.add(wrapper);
-                        } else {
-                            secondaryList.remove(wrapper);
-                        }
-                    }
-                    //                        System.out.println("update - new warnings: " + warnings.size() + ",
-                    // errors: " + errors.size());
-                }
-                revalidate();
-                repaint();
-                // run this in an invokeLater block to ensure this action is enqueued to the end of the EDT
-                EventQueue.invokeLater(() -> {
-                    if (isScrollToBottom()) {
-                        scrollToBottom();
-                    }
-                });
-            });
         }
 
-        abstract boolean primaryMatches(ThumbnailLoggingEventWrapper wrapper);
-
-        abstract boolean secondaryMatches(ThumbnailLoggingEventWrapper wrapper);
+        abstract ThumbnailLoggingEventWrapper getClosestRow(int target);
 
         /**
          * Get event wrapper - may be null
@@ -3858,46 +3589,9 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             return event;
         }
 
-        private ThumbnailLoggingEventWrapper getClosestRow(int rowToSelect) {
-            ThumbnailLoggingEventWrapper closestRow = null;
-            int rowDelta = Integer.MAX_VALUE;
-            for (Object aSecondaryList : secondaryList) {
-                ThumbnailLoggingEventWrapper event = (ThumbnailLoggingEventWrapper) aSecondaryList;
-                int newRowDelta = Math.abs(rowToSelect - event.rowNum);
-                if (newRowDelta < rowDelta) {
-                    closestRow = event;
-                    rowDelta = newRowDelta;
-                }
-            }
-            for (Object aPrimaryList : primaryList) {
-                ThumbnailLoggingEventWrapper event = (ThumbnailLoggingEventWrapper) aPrimaryList;
-                int newRowDelta = Math.abs(rowToSelect - event.rowNum);
-                if (newRowDelta < rowDelta) {
-                    closestRow = event;
-                    rowDelta = newRowDelta;
-                }
-            }
-            return closestRow;
-        }
-
         public Point getToolTipLocation(MouseEvent event) {
             // shift tooltip down so the the pointer doesn't cover up events below the current mouse location
             return new Point(event.getX(), event.getY() + 30);
-        }
-
-        protected void drawEvent(Color newColor, int verticalLocation, int eventHeight, Graphics g, int x, int width) {
-            //            System.out.println("painting: - color: " + newColor + ", verticalLocation: " +
-            // verticalLocation + ", eventHeight: " + eventHeight);
-            // center drawing at vertical location
-            int y = verticalLocation + (eventHeight / 2);
-            Color oldColor = g.getColor();
-            g.setColor(newColor);
-            g.fillRect(x, y, width, eventHeight);
-            if (eventHeight >= 3) {
-                g.setColor(newColor.darker());
-                g.drawRect(x, y, width, eventHeight);
-            }
-            g.setColor(oldColor);
         }
     }
 

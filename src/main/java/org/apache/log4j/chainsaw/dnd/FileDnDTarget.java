@@ -189,8 +189,7 @@ public class FileDnDTarget implements DropTargetListener {
      * @param fileList The fileList to set.
      */
     private final void setFileList(List fileList) {
-        Object oldValue = this.fileList;
         this.fileList = fileList;
-        propertySupport.firePropertyChange("fileList", oldValue, this.fileList);
+        propertySupport.firePropertyChange("fileList", null, this.fileList);
     }
 }

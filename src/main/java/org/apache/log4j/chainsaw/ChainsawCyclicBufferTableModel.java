@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.Set;
 import javax.swing.*;
 import javax.swing.event.EventListenerList;
+import javax.swing.event.TableModelEvent;
 import javax.swing.table.AbstractTableModel;
 import org.apache.log4j.chainsaw.color.RuleColorizer;
 import org.apache.log4j.chainsaw.components.loggernamepanel.LoggerNameListener;
@@ -35,6 +36,7 @@ import org.apache.log4j.chainsaw.components.loggernamepanel.LoggerNameModel;
 import org.apache.log4j.chainsaw.components.loggernamepanel.LoggerNameModelSupport;
 import org.apache.log4j.chainsaw.helper.SwingHelper;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
+import org.apache.log4j.chainsaw.logevents.ContextField;
 import org.apache.log4j.helpers.Constants;
 import org.apache.log4j.rule.Rule;
 import org.apache.logging.log4j.LogManager;
@@ -44,10 +46,6 @@ import org.apache.logging.log4j.Logger;
  * A CyclicBuffer implementation of the EventContainer.
  * <p>
  * NOTE:  This implementation prevents duplicate rows from being added to the model.
- * <p>
- * Ignoring duplicates was added to support receivers which may attempt to deliver the same
- * event more than once but can be safely ignored (for example, the database receiver
- * when set to retrieve in a loop).
  *
  * @author Paul Smith &lt;psmith@apache.org&gt;
  * @author Scott Deboy &lt;sdeboy@apache.org&gt;
@@ -58,7 +56,18 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
 
     // cyclic field used internally in this class, but not exposed via the eventcontainer
     private boolean cyclic = true;
+    private boolean changingRetention;
     private final int cyclicBufferSize;
+    private final long byteLimit;
+    private long retainedBytes;
+    private long oversizedCount;
+
+    public long getOversizedCount() {
+        synchronized (mutex) {
+            return oversizedCount;
+        }
+    }
+
     // original list of LoggingEventWrapper instances
     private List<LoggingEventWrapper> unfilteredList;
     // filtered list of LoggingEventWrapper instances
@@ -66,9 +75,25 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
     private boolean currentSortAscending;
     private int currentSortColumn;
     private final EventListenerList eventListenerList = new EventListenerList();
+    private final java.util.Map<Integer, ContextField> contextColumns = new java.util.HashMap<>();
+
+    public int addContextColumn(ContextField field) {
+        int index = columnNames.indexOf(field.column());
+        if (index < 0) {
+            index = columnNames.size();
+            columnNames.add(field.column());
+        }
+        contextColumns.put(index, field);
+        return index;
+    }
+
+    boolean isContextColumn(int index) {
+        return contextColumns.containsKey(index);
+    }
+
     private final List<String> columnNames = new ArrayList<>(ChainsawColumns.getColumnsNames());
     private boolean sortEnabled = false;
-    private boolean reachedCapacity = false;
+    private boolean visibleEviction;
     private final Logger logger = LogManager.getLogger();
 
     //  protected final Object syncLock = new Object();
@@ -80,12 +105,18 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
     private int uniqueRow;
     private final Set uniquePropertyKeys = new HashSet();
     private Rule ruleMediator;
+    private Rule activeFindRule;
     private final PropertyChangeSupport propertySupport = new PropertyChangeSupport(this);
     private RuleColorizer colorizer;
     private final String tableModelName;
 
     public ChainsawCyclicBufferTableModel(int cyclicBufferSize, RuleColorizer colorizer, String tableModelName) {
-        propertySupport.addPropertyChangeListener("cyclic", new ModelChanger());
+        this(cyclicBufferSize, colorizer, tableModelName, Long.getLong("chainsaw.maxRetainedBytes", 128L << 20));
+    }
+
+    ChainsawCyclicBufferTableModel(
+            int cyclicBufferSize, RuleColorizer colorizer, String tableModelName, long byteLimit) {
+        this.byteLimit = byteLimit > 0 ? byteLimit : 128L << 20;
         this.cyclicBufferSize = cyclicBufferSize;
         this.colorizer = colorizer;
         this.tableModelName = tableModelName;
@@ -136,31 +167,7 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
             // post refilter with newValue of TRUE (filtering is about to begin)
             propertySupport.firePropertyChange("refilter", Boolean.FALSE, Boolean.TRUE);
             previousSize = filteredList.size();
-            filteredList.clear();
-            if (ruleMediator == null) {
-                LoggingEventWrapper lastEvent = null;
-                for (LoggingEventWrapper loggingEventWrapper : unfilteredList) {
-                    loggingEventWrapper.setDisplayed(true);
-                    updateEventMillisDelta(loggingEventWrapper, lastEvent);
-                    filteredList.add(loggingEventWrapper);
-                    lastEvent = loggingEventWrapper;
-                }
-            } else {
-                Iterator<LoggingEventWrapper> iter = unfilteredList.iterator();
-                LoggingEventWrapper lastEvent = null;
-                while (iter.hasNext()) {
-                    LoggingEventWrapper loggingEventWrapper = iter.next();
-
-                    if (ruleMediator.evaluate(loggingEventWrapper.getLoggingEvent(), null)) {
-                        loggingEventWrapper.setDisplayed(true);
-                        filteredList.add(loggingEventWrapper);
-                        updateEventMillisDelta(loggingEventWrapper, lastEvent);
-                        lastEvent = loggingEventWrapper;
-                    } else {
-                        loggingEventWrapper.setDisplayed(false);
-                    }
-                }
-            }
+            rebuildVisibleRows();
             newSize = filteredList.size();
         }
         SwingHelper.invokeOnEDT(() -> {
@@ -313,19 +320,60 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
             filteredListSize = filteredList.size();
             sort = (sortEnabled && filteredListSize > 0);
             if (sort) {
-                // reset display (used to ensure row height is updated)
-                LoggingEventWrapper lastEvent = null;
-                for (LoggingEventWrapper e : filteredList) {
-                    e.setDisplayed(true);
-                    updateEventMillisDelta(e, lastEvent);
-                    lastEvent = e;
-                }
-                filteredList.sort(new ColumnComparator(
-                        getColumnName(currentSortColumn), currentSortColumn, currentSortAscending));
+                sortVisibleRows();
             }
         }
         if (sort) {
             SwingHelper.invokeOnEDT(() -> fireTableRowsUpdated(0, Math.max(filteredListSize - 1, 0)));
+        }
+    }
+
+    private boolean timeline;
+    private long nextArrival;
+
+    boolean isTimeline() {
+        return timeline;
+    }
+
+    public void enableTimeline() {
+        timeline = true;
+        sortColumn(ChainsawColumns.INDEX_TIMESTAMP_COL_NAME - 1, true);
+    }
+
+    private static int compareTime(LoggingEventWrapper left, LoggingEventWrapper right) {
+        var a = left.getLoggingEvent();
+        var b = right.getLoggingEvent();
+        boolean missing = a.timeOrigin == ChainsawLoggingEvent.TimeOrigin.RECEIVED;
+        int order = Boolean.compare(missing, b.timeOrigin == ChainsawLoggingEvent.TimeOrigin.RECEIVED);
+        if (order == 0 && !missing) order = a.m_timestamp.compareTo(b.m_timestamp);
+        if (order == 0)
+            order = Objects.toString(a.getProperty("SERVICE"), "")
+                    .compareTo(Objects.toString(b.getProperty("SERVICE"), ""));
+        if (order == 0)
+            order = Objects.toString(a.getProperty("SOURCE"), "")
+                    .compareTo(Objects.toString(b.getProperty("SOURCE"), ""));
+        return order == 0 ? Long.compare(left.timelineArrival, right.timelineArrival) : order;
+    }
+
+    private void sortVisibleRows() {
+        ContextField field = contextColumns.get(currentSortColumn);
+        if (timeline && currentSortColumn == ChainsawColumns.INDEX_TIMESTAMP_COL_NAME - 1) {
+            java.util.Comparator<LoggingEventWrapper> order = ChainsawCyclicBufferTableModel::compareTime;
+            filteredList.sort(currentSortAscending ? order : order.reversed());
+        } else if (field == null) {
+            filteredList.sort(
+                    new ColumnComparator(getColumnName(currentSortColumn), currentSortColumn, currentSortAscending));
+        } else {
+            java.util.Comparator<LoggingEventWrapper> order = java.util.Comparator.comparing(
+                    row -> field.value(row.getLoggingEvent()),
+                    java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()));
+            filteredList.sort(currentSortAscending ? order : order.reversed());
+        }
+        LoggingEventWrapper previous = null;
+        for (LoggingEventWrapper row : filteredList) {
+            row.setDisplayed(true);
+            updateEventMillisDelta(row, previous);
+            previous = row;
         }
     }
 
@@ -339,7 +387,12 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
         logger.debug("request to sort col={}", col);
         currentSortAscending = ascending;
         currentSortColumn = col;
-        sortEnabled = true;
+        synchronized (mutex) {
+            if (filteredList instanceof CyclicBufferList) {
+                filteredList = new ArrayList<>(filteredList);
+            }
+            sortEnabled = true;
+        }
         sort();
     }
 
@@ -348,9 +401,11 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
      */
     @Override
     public void clearModel() {
-        reachedCapacity = false;
+        visibleEviction = false;
 
         synchronized (mutex) {
+            retainedBytes = 0;
+            oversizedCount = 0;
             unfilteredList.clear();
             filteredList.clear();
             uniqueRow = 0;
@@ -380,6 +435,12 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
     @Override
     public int getRowIndex(LoggingEventWrapper loggingEventWrapper) {
         synchronized (mutex) {
+            if (timeline && loggingEventWrapper != null) {
+                // Source-local IDs collide. The main and Find views share the event, not its wrapper.
+                for (int i = 0; i < filteredList.size(); i++)
+                    if (filteredList.get(i).getLoggingEvent() == loggingEventWrapper.getLoggingEvent()) return i;
+                return -1;
+            }
             return filteredList.indexOf(loggingEventWrapper);
         }
     }
@@ -408,6 +469,7 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
 
     @Override
     public int updateEventsWithFindRule(Rule findRule) {
+        activeFindRule = findRule;
         int count = 0;
         List<LoggingEventWrapper> unfilteredListCopy;
         synchronized (mutex) {
@@ -569,7 +631,12 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
                 */
 
             default:
-
+                ContextField field = contextColumns.get(columnIndex);
+                if (field != null) return field.display(event);
+                String column = columnNames.get(columnIndex);
+                if ("SERVICE".equals(column) || "SOURCE".equals(column)) {
+                    return Objects.requireNonNullElse(event.getProperty(column), "");
+                }
                 //                if (columnIndex < columnNames.size()) {
                 //                    //case may not match..try case sensitive and fall back to case-insensitive
                 //                    String result = event.getProperty(columnNames.get(columnIndex).toString());
@@ -591,8 +658,44 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
         return "";
     }
 
+    public boolean isOversized(LoggingEventWrapper row) {
+        row.measureRetainedBytes();
+        synchronized (mutex) {
+            return unfilteredList instanceof CyclicBufferList && row.retainedBytes() > byteLimit;
+        }
+    }
+
+    public int addRows(List<LoggingEventWrapper> rows) {
+        synchronized (mutex) {
+            int added = 0;
+            // Keep the sorted prefix intact until all expired rows are marked.
+            boolean compact = sortEnabled && filteredList instanceof ArrayList;
+            try {
+                for (LoggingEventWrapper row : rows) {
+                    if (addRow(row, compact)) added++;
+                }
+            } finally {
+                if (compact && visibleEviction) {
+                    filteredList.removeIf(row -> !row.isDisplayed());
+                }
+            }
+            return added;
+        }
+    }
+
     @Override
     public boolean isAddRow(LoggingEventWrapper loggingEventWrapper) {
+        synchronized (mutex) {
+            return addRow(loggingEventWrapper, false);
+        }
+    }
+
+    private boolean addRow(LoggingEventWrapper loggingEventWrapper, boolean compact) {
+        if (isOversized(loggingEventWrapper)) {
+            oversizedCount++;
+            return false;
+        }
+        if (timeline) loggingEventWrapper.timelineArrival = ++nextArrival;
         Object id = loggingEventWrapper.getLoggingEvent().getProperty(Constants.LOG4J_ID_KEY);
 
         // only set the property if it doesn't already exist
@@ -604,40 +707,45 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
         loggingEventWrapper.updateColorRuleColors(
                 colorizer.getBackgroundColor(loggingEventWrapper.getLoggingEvent()),
                 colorizer.getForegroundColor(loggingEventWrapper.getLoggingEvent()));
-        Rule findRule = colorizer.getFindRule();
+        Rule findRule = activeFindRule;
         if (findRule != null) {
-            loggingEventWrapper.evaluateSearchRule(colorizer.getFindRule());
+            loggingEventWrapper.evaluateSearchRule(findRule);
         }
 
         boolean rowAdded = false;
 
-        /*
-         * If we're in cyclic mode and over budget on the size, the addition of a new event will
-         * cause the oldest event to fall off the cliff. We need to remove that events ID from the
-         * Set so we are not keeping track of IDs for all events ever received (we'd run out of
-         * memory...)
-         */
-        synchronized (mutex) {
-            if (cyclic) {
-                CyclicBufferList bufferList = (CyclicBufferList) unfilteredList;
-                if (bufferList.size() == bufferList.getMaxSize()) {
-                    reachedCapacity = true;
+        while (unfilteredList instanceof CyclicBufferList
+                && (unfilteredList.size() == cyclicBufferSize
+                        || retainedBytes > byteLimit - loggingEventWrapper.retainedBytes())) {
+            LoggingEventWrapper oldest = unfilteredList.remove(0);
+            retainedBytes -= oldest.retainedBytes();
+            if (oldest.isDisplayed()) {
+                visibleEviction = true;
+                if (!compact) {
+                    for (int i = 0; i < filteredList.size(); i++) {
+                        if (filteredList.get(i) == oldest) {
+                            filteredList.remove(i);
+                            break;
+                        }
+                    }
                 }
+                oldest.setDisplayed(false);
             }
-            int unfilteredSize = unfilteredList.size();
-            LoggingEventWrapper lastLoggingEventWrapper = null;
-            if (unfilteredSize > 0) {
-                lastLoggingEventWrapper = unfilteredList.get(unfilteredSize - 1);
-            }
-            unfilteredList.add(loggingEventWrapper);
-            if ((ruleMediator == null) || (ruleMediator.evaluate(loggingEventWrapper.getLoggingEvent(), null))) {
-                loggingEventWrapper.setDisplayed(true);
-                updateEventMillisDelta(loggingEventWrapper, lastLoggingEventWrapper);
-                filteredList.add(loggingEventWrapper);
-                rowAdded = true;
-            } else {
-                loggingEventWrapper.setDisplayed(false);
-            }
+        }
+        int unfilteredSize = unfilteredList.size();
+        LoggingEventWrapper lastLoggingEventWrapper = null;
+        if (unfilteredSize > 0) {
+            lastLoggingEventWrapper = unfilteredList.get(unfilteredSize - 1);
+        }
+        retainedBytes += loggingEventWrapper.retainedBytes();
+        unfilteredList.add(loggingEventWrapper);
+        if ((ruleMediator == null) || (ruleMediator.evaluate(loggingEventWrapper.getLoggingEvent(), null))) {
+            loggingEventWrapper.setDisplayed(true);
+            updateEventMillisDelta(loggingEventWrapper, lastLoggingEventWrapper);
+            filteredList.add(loggingEventWrapper);
+            rowAdded = true;
+        } else {
+            loggingEventWrapper.setDisplayed(false);
         }
 
         checkForNewColumn(loggingEventWrapper);
@@ -684,26 +792,38 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
         }
     }
 
+    /** A full Swing update that preserves the order of the surviving rows. */
+    public static final class RollingUpdate extends TableModelEvent {
+        private static final long serialVersionUID = 1L;
+        private final int removed;
+
+        private RollingUpdate(ChainsawCyclicBufferTableModel model, int size, int removed) {
+            super(model, 0, size - 1);
+            this.removed = removed;
+        }
+
+        public int removedRows() {
+            return removed;
+        }
+    }
+
     @Override
     public void fireTableEvent(final int begin, final int end, final int count) {
         SwingHelper.invokeOnEDT(() -> {
-            if (cyclic) {
-                if (!reachedCapacity) {
-                    // if we didn't loop and it's the 1st time, insert
-                    if ((begin + count) < cyclicBufferSize) {
-                        fireTableRowsInserted(begin, end);
+            if (visibleEviction) {
+                visibleEviction = false;
+                if (begin == getRowCount() && begin > 0) {
+                    // With unchanged size, every visible append displaced one row from the front.
+                    if (!sortEnabled && count > 0 && count < begin) {
+                        fireTableChanged(new RollingUpdate(this, begin, count));
                     } else {
-                        // we did loop - insert and then update rows
-                        // rows are zero-indexed, subtract 1 from cyclicbuffersize for the event notification
-                        fireTableRowsInserted(begin, cyclicBufferSize - 1);
-                        fireTableRowsUpdated(0, cyclicBufferSize - 1);
-                        reachedCapacity = true;
+                        fireTableRowsUpdated(0, begin - 1);
                     }
                 } else {
-                    fireTableRowsUpdated(0, cyclicBufferSize - 1);
+                    fireTableDataChanged();
                 }
-            } else {
-                fireTableRowsInserted(begin, end);
+            } else if (count > 0) {
+                fireTableRowsInserted(begin, end - 1);
             }
         });
     }
@@ -715,9 +835,9 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
             loggingEventWrapper.updateColorRuleColors(
                     colorizer.getBackgroundColor(loggingEventWrapper.getLoggingEvent()),
                     colorizer.getForegroundColor(loggingEventWrapper.getLoggingEvent()));
-            Rule findRule = colorizer.getFindRule();
+            Rule findRule = activeFindRule;
             if (findRule != null) {
-                loggingEventWrapper.evaluateSearchRule(colorizer.getFindRule());
+                loggingEventWrapper.evaluateSearchRule(findRule);
             }
 
             fireTableRowsUpdated(row, row);
@@ -774,6 +894,10 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
      */
     @Override
     public void setCyclic(final boolean cyclic) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> setCyclic(cyclic));
+            return;
+        }
         if (this.cyclic == cyclic) {
             return;
         }
@@ -781,6 +905,7 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
         final boolean old = this.cyclic;
         this.cyclic = cyclic;
         propertySupport.firePropertyChange("cyclic", old, cyclic);
+        if (!changingRetention) changeRetention(cyclic);
     }
 
     /* (non-Javadoc)
@@ -809,64 +934,104 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
         }
     }
 
-    private class ModelChanger implements PropertyChangeListener {
-        /* (non-Javadoc)
-         * @see java.beans.PropertyChangeListener#propertyChange(java.beans.PropertyChangeEvent)
-         */
-        @Override
-        public void propertyChange(PropertyChangeEvent arg0) {
-            Thread thread = new Thread(() -> {
-                ProgressMonitor monitor = null;
-
-                int index = 0;
-
-                try {
-                    synchronized (mutex) {
-                        monitor = new ProgressMonitor(
-                                null,
-                                "Switching models...",
-                                "Transferring between data structures, please wait...",
-                                0,
-                                unfilteredList.size() + 1);
-                        monitor.setMillisToDecideToPopup(250);
-                        monitor.setMillisToPopup(100);
-                        logger.debug("Changing Model, isCyclic is now {}", cyclic);
-
-                        List newUnfilteredList;
-                        List newFilteredList;
-
-                        if (cyclic) {
-                            newUnfilteredList = new CyclicBufferList(cyclicBufferSize);
-                            newFilteredList = new CyclicBufferList(cyclicBufferSize);
-                        } else {
-                            newUnfilteredList = new ArrayList(cyclicBufferSize);
-                            newFilteredList = new ArrayList(cyclicBufferSize);
-                        }
-
-                        for (Object anUnfilteredList : unfilteredList) {
-                            LoggingEventWrapper loggingEventWrapper = (LoggingEventWrapper) anUnfilteredList;
-                            newUnfilteredList.add(loggingEventWrapper);
-                            monitor.setProgress(index++);
-                        }
-
-                        unfilteredList = newUnfilteredList;
-                        filteredList = newFilteredList;
-                    }
-
-                    monitor.setNote("Refiltering...");
-                    reFilter();
-
-                    monitor.setProgress(index++);
-                } finally {
-                    if (monitor != null) {
-                        monitor.close();
-                    }
+    private void rebuildVisibleRows() {
+        filteredList.clear();
+        if (ruleMediator == null) {
+            LoggingEventWrapper lastEvent = null;
+            for (LoggingEventWrapper loggingEventWrapper : unfilteredList) {
+                loggingEventWrapper.setDisplayed(true);
+                updateEventMillisDelta(loggingEventWrapper, lastEvent);
+                filteredList.add(loggingEventWrapper);
+                lastEvent = loggingEventWrapper;
+            }
+        } else {
+            Iterator<LoggingEventWrapper> iter = unfilteredList.iterator();
+            LoggingEventWrapper lastEvent = null;
+            while (iter.hasNext()) {
+                LoggingEventWrapper loggingEventWrapper = iter.next();
+                if (ruleMediator.evaluate(loggingEventWrapper.getLoggingEvent(), null)) {
+                    loggingEventWrapper.setDisplayed(true);
+                    filteredList.add(loggingEventWrapper);
+                    updateEventMillisDelta(loggingEventWrapper, lastEvent);
+                    lastEvent = loggingEventWrapper;
+                } else {
+                    loggingEventWrapper.setDisplayed(false);
                 }
-
-                logger.debug("Model Change completed");
-            });
-            thread.setPriority(Thread.MIN_PRIORITY + 1);
-            thread.start();
+            }
         }
+        if (sortEnabled) sortVisibleRows();
+    }
+
+    private List<LoggingEventWrapper> history(boolean bounded) {
+        return bounded ? new CyclicBufferList(cyclicBufferSize) : new ArrayList<>(cyclicBufferSize);
+    }
+
+    private void changeRetention(boolean bounded) {
+        // A snapshot can deliver its first batch as soon as the tab opens.
+        synchronized (mutex) {
+            if (unfilteredList.isEmpty()) {
+                unfilteredList = history(bounded);
+                filteredList = history(bounded && !sortEnabled);
+                return;
+            }
+        }
+        changingRetention = true;
+        propertySupport.firePropertyChange("refilter", false, true);
+        var monitor = new ProgressMonitor(null, "Updating log history", "Updating stored events", 0, 100);
+        monitor.setMillisToDecideToPopup(250);
+        monitor.setMillisToPopup(500);
+        var worker = new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                synchronized (mutex) {
+                    var rows = history(bounded);
+                    long bytes = 0;
+                    int count = unfilteredList.size();
+                    int index = 0;
+                    for (var row : unfilteredList) {
+                        setProgress((int) (++index * 100L / count));
+                        if (bounded && row.retainedBytes() > byteLimit) {
+                            oversizedCount++;
+                            continue;
+                        }
+                        while (bounded
+                                && (rows.size() == cyclicBufferSize || bytes > byteLimit - row.retainedBytes())) {
+                            bytes -= rows.remove(0).retainedBytes();
+                        }
+                        bytes += row.retainedBytes();
+                        rows.add(row);
+                    }
+                    retainedBytes = bytes;
+                    unfilteredList = rows;
+                    filteredList = history(bounded && !sortEnabled);
+                    rebuildVisibleRows();
+                }
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                monitor.close();
+                try {
+                    get();
+                    fireTableDataChanged();
+                    notifyCountListeners();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException ex) {
+                    logger.error("Could not update log history", ex.getCause());
+                } finally {
+                    propertySupport.firePropertyChange("refilter", true, false);
+                    changingRetention = false;
+                    if (cyclic != bounded) changeRetention(cyclic);
+                }
+            }
+        };
+        worker.addPropertyChangeListener(event -> {
+            if ("progress".equals(event.getPropertyName()) && !worker.isDone()) {
+                monitor.setProgress((int) event.getNewValue());
+            }
+        });
+        worker.execute();
     }
 }

@@ -1,0 +1,5 @@
+12:34:56.789 [pool [io] 1] INFO  orders.Store | abc - Über 😀
+java.lang.IllegalStateException: failure
+	at orders.Store.save(Store.java:42)
+malformed
+12:34:57.000 [main] WARN  orders.Api | xyz - retry

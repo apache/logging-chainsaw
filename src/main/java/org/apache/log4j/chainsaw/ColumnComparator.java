@@ -26,6 +26,7 @@ import org.apache.log4j.helpers.Constants;
  * @author Scott Deboy &lt;sdeboy@apache.org&gt;
  */
 public class ColumnComparator implements Comparator {
+    private static final Comparator<String> TEXT = Comparator.nullsFirst(String.CASE_INSENSITIVE_ORDER);
     protected int index;
     protected boolean ascending;
     protected String columnName;
@@ -48,17 +49,17 @@ public class ColumnComparator implements Comparator {
 
             switch (index + 1) {
                 case ChainsawColumns.INDEX_LEVEL_COL_NAME:
-                    sort = e1.m_level.ordinal() >= (e2.m_level.ordinal()) ? 1 : (-1);
+                    sort = e1.m_level.compareTo(e2.m_level);
 
                     break;
 
                 case ChainsawColumns.INDEX_LOGGER_COL_NAME:
-                    sort = e1.m_logger.compareToIgnoreCase(e2.m_logger);
+                    sort = TEXT.compare(e1.m_logger, e2.m_logger);
 
                     break;
 
                 case ChainsawColumns.INDEX_MESSAGE_COL_NAME:
-                    sort = e1.m_message.compareToIgnoreCase(e2.m_message);
+                    sort = TEXT.compare(e1.m_message, e2.m_message);
 
                     break;
 
@@ -156,9 +157,7 @@ public class ColumnComparator implements Comparator {
 
                     // other columns may be Property values - see if there is an Property value matching column name
                 default:
-                    if (e1.getProperty(columnName) != null && e2.getProperty(columnName) != null) {
-                        sort = e1.getProperty(columnName).compareToIgnoreCase(e2.getProperty(columnName));
-                    }
+                    sort = TEXT.compare(e1.getProperty(columnName), e2.getProperty(columnName));
             }
         }
 

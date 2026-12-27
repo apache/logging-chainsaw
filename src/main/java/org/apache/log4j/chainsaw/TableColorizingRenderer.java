@@ -16,6 +16,7 @@
  */
 package org.apache.log4j.chainsaw;
 
+import com.formdev.flatlaf.FlatLaf;
 import java.awt.*;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
@@ -29,10 +30,10 @@ import javax.swing.border.Border;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableColumn;
 import javax.swing.text.*;
-import org.apache.commons.configuration2.AbstractConfiguration;
 import org.apache.log4j.chainsaw.color.RuleColorizer;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanelPreferenceModel;
 import org.apache.log4j.chainsaw.icons.LevelIconFactory;
+import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.log4j.helpers.Constants;
 import org.apache.log4j.rule.Rule;
@@ -62,6 +63,11 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
 
     private static int borderWidth = ChainsawConstants.TABLE_BORDER_WIDTH;
 
+    private static final Color LIGHT_STRIPE = new Color(0xF3F6FA);
+    private static final Color DARK_STRIPE = new Color(0x252D39);
+    private static final Border CELL_PADDING = BorderFactory.createEmptyBorder(0, 5, 0, 5);
+    private final Font logFont;
+    private final Font timeFont;
     private final Color borderColor;
 
     private final JTextPane levelTextPane = new JTextPane();
@@ -92,6 +98,8 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
             LogPanelPreferenceModel logPanelPreferenceModel,
             ApplicationPreferenceModel applicationPreferenceModel,
             boolean colorizeSearch) {
+        // Log text must stay literal, even when it starts with an HTML tag.
+        putClientProperty("html.disable", Boolean.TRUE);
         this.settingsManager = settingsManager;
         this.applicationPreferenceModel = applicationPreferenceModel;
         this.logPanelPreferenceModel = logPanelPreferenceModel;
@@ -140,7 +148,14 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
         levelTextPane.setEditorKit(new OneLineEditorKit());
 
         multiLineTextPane.setEditable(false);
-        multiLineTextPane.setFont(levelTextPane.getFont());
+        Font tableFont = UIManager.getFont("Table.font");
+        logFont = new Font(Font.MONOSPACED, Font.PLAIN, tableFont == null ? 13 : Math.max(13, tableFont.getSize()));
+        timeFont = logFont.deriveFont(12f);
+        if (tableFont != null) {
+            singleLineTextPane.setFont(UIManager.getLookAndFeel() instanceof FlatLaf ? logFont : tableFont);
+            multiLineTextPane.setFont(singleLineTextPane.getFont());
+            levelTextPane.setFont(tableFont.deriveFont(Font.BOLD));
+        }
 
         multiLineTextPane.setParagraphAttributes(insetAttributeSet, false);
         singleLineTextPane.setParagraphAttributes(insetAttributeSet, false);
@@ -157,6 +172,15 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
         LoggingEventWrapper loggingEventWrapper = container.getRow(row);
         value = formatField(value, loggingEventWrapper);
         TableColumn tableColumn = table.getColumnModel().getColumn(col);
+        if (tableColumn.getModelIndex() == ChainsawColumns.INDEX_TIMESTAMP_COL_NAME - 1
+                && container instanceof ChainsawCyclicBufferTableModel model
+                && model.isTimeline()
+                && loggingEventWrapper != null) {
+            value = switch (loggingEventWrapper.getLoggingEvent().timeOrigin) {
+                case RECEIVED -> "No time";
+                case LOCAL -> "~ " + value;
+                case RECORDED -> value;};
+        }
         int width = tableColumn.getWidth();
         JLabel label = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, col);
         // chainsawcolumns uses one-based indexing
@@ -167,7 +191,7 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
             return super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, col);
         }
         long delta = 0;
-        if (row > 0) {
+        if (row > 0 && logPanelPreferenceModel.isShowMillisDeltaAsGap()) {
             LoggingEventWrapper previous = eventContainer.getRow(row - 1);
             long millisBetween = ChronoUnit.MILLIS.between(
                     loggingEventWrapper.getLoggingEvent().m_timestamp, previous.getLoggingEvent().m_timestamp);
@@ -177,6 +201,14 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
 
         Map matches = loggingEventWrapper.getSearchMatches();
 
+        boolean flat = UIManager.getLookAndFeel() instanceof FlatLaf;
+        if (flat
+                && (colIndex == ChainsawColumns.INDEX_TIMESTAMP_COL_NAME
+                        || colIndex == ChainsawColumns.INDEX_LOGGER_COL_NAME
+                        || colIndex == ChainsawColumns.INDEX_MESSAGE_COL_NAME)) {
+            label.setFont(colIndex == ChainsawColumns.INDEX_TIMESTAMP_COL_NAME ? timeFont : logFont);
+        }
+        boolean plain = delta == 0 && matches.isEmpty();
         JComponent component;
         switch (colIndex) {
                 /*            case ChainsawColumns.INDEX_THROWABLE_COL_NAME:
@@ -209,6 +241,11 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                         break;
                     }
                 }
+                if (plain) {
+                    label.setText(logger.substring(startPos + 1));
+                    component = label;
+                    break;
+                }
                 singleLineTextPane.setText(logger.substring(startPos + 1));
                 setHighlightAttributesInternal(matches.get(LoggingEventFieldResolver.LOGGER_FIELD), (StyledDocument)
                         singleLineTextPane.getDocument());
@@ -216,6 +253,11 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                 component = generalPanel;
                 break;
             case ChainsawColumns.INDEX_ID_COL_NAME:
+                if (plain) {
+
+                    component = label;
+                    break;
+                }
                 singleLineTextPane.setText(value.toString());
                 setHighlightAttributesInternal(
                         matches.get(LoggingEventFieldResolver.PROP_FIELD + "LOG4JID"),
@@ -254,6 +296,11 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                     component = generalPanel;
                     break;*/
             case ChainsawColumns.INDEX_TIMESTAMP_COL_NAME:
+                if (plain) {
+
+                    component = label;
+                    break;
+                }
                 // timestamp matches contain the millis..not the display text..just highlight if we have a match for the
                 // timestamp field
                 Set timestampMatches = (Set) matches.get(LoggingEventFieldResolver.TIMESTAMP_FIELD);
@@ -274,10 +321,19 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                 break;*/
             case ChainsawColumns.INDEX_LOG4J_MARKER_COL_NAME:
             case ChainsawColumns.INDEX_MESSAGE_COL_NAME:
-                String thisString = value.toString().trim();
+                String body = colIndex == ChainsawColumns.INDEX_MESSAGE_COL_NAME
+                        ? loggingEventWrapper.getLoggingEvent().getMessageBody()
+                        : null;
+                String thisString = body == null ? value.toString().trim() : body;
+                if (!wrap) thisString = compactMessage(thisString, width);
+                if (plain && !wrap && table.getRowHeight(row) == table.getRowHeight()) {
+                    label.setText(preview(thisString, width, label.getFontMetrics(label.getFont()), false));
+                    component = label;
+                    break;
+                }
                 JTextPane textPane = wrap ? multiLineTextPane : singleLineTextPane;
                 JComponent textPaneContainer = wrap ? multiLinePanel : generalPanel;
-                textPane.setText(thisString);
+                textPane.setText(preview(thisString, width, textPane.getFontMetrics(textPane.getFont()), wrap));
 
                 if (colIndex == ChainsawColumns.INDEX_LOG4J_MARKER_COL_NAME) {
                     // property keys are set as all uppercase
@@ -317,7 +373,7 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                 }
                 int currentMarkerHeight = loggingEventWrapper.getMarkerHeight();
                 int currentMsgHeight = loggingEventWrapper.getMsgHeight();
-                int newRowHeight = ChainsawConstants.DEFAULT_ROW_HEIGHT;
+                int newRowHeight = table.getRowHeight();
                 boolean setHeight = false;
 
                 if (wrap) {
@@ -332,11 +388,11 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                     // instead, set size to max height
                     textPane.setSize(new Dimension(width, maxHeight));
                     int multiLinePanelPrefHeight = textPaneContainer.getPreferredSize().height;
-                    newRowHeight = Math.max(ChainsawConstants.DEFAULT_ROW_HEIGHT, multiLinePanelPrefHeight);
+                    newRowHeight = Math.max(table.getRowHeight(), multiLinePanelPrefHeight);
                 }
                 if (!wrap && logPanelPreferenceModel.isShowMillisDeltaAsGap()) {
-                    textPane.setSize(new Dimension(Integer.MAX_VALUE, ChainsawConstants.DEFAULT_ROW_HEIGHT));
-                    newRowHeight = (int) (ChainsawConstants.DEFAULT_ROW_HEIGHT + delta);
+                    textPane.setSize(new Dimension(Integer.MAX_VALUE, table.getRowHeight()));
+                    newRowHeight = (int) (table.getRowHeight() + delta);
                 }
 
                 if (colIndex == ChainsawColumns.INDEX_LOG4J_MARKER_COL_NAME) {
@@ -352,13 +408,18 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                         setHeight = true;
                     }
                 }
-                if (setHeight) {
+                if (setHeight && table.getRowHeight(row) != newRowHeight) {
                     table.setRowHeight(row, newRowHeight);
                 }
 
                 component = textPaneContainer;
                 break;
             case ChainsawColumns.INDEX_LEVEL_COL_NAME:
+                if (plain && !levelUseIcons) {
+                    label.setFont(levelTextPane.getFont());
+                    component = label;
+                    break;
+                }
                 if (levelUseIcons) {
                     levelTextPane.setText("");
                     levelTextPane.insertIcon(iconMap.get(value.toString()));
@@ -384,6 +445,10 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
 
                 // remaining entries are properties
             default:
+                if (container instanceof ChainsawCyclicBufferTableModel model && model.isContextColumn(colIndex - 1)) {
+                    component = label;
+                    break;
+                }
                 Set propertySet = loggingEventWrapper.getPropertyKeySet();
                 String headerName = tableColumn.getHeaderValue().toString().toLowerCase();
                 String thisProp = null;
@@ -394,6 +459,14 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
                         thisProp = entry;
                         break;
                     }
+                }
+                if (plain) {
+                    label.setText(
+                            thisProp == null
+                                    ? ""
+                                    : loggingEventWrapper.getLoggingEvent().getProperty(thisProp));
+                    component = label;
+                    break;
                 }
                 if (thisProp != null) {
                     String propKey = LoggingEventFieldResolver.PROP_FIELD + thisProp.toUpperCase();
@@ -412,50 +485,69 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
         Color background;
         Color foreground;
         Rule loggerRule = colorizer.getLoggerRule();
-        AbstractConfiguration configuration = settingsManager.getGlobalConfiguration();
-        // use logger colors in table instead of event colors if event passes logger rule
-        if (loggerRule != null && loggerRule.evaluate(loggingEventWrapper.getLoggingEvent(), null)) {
-            background =
-                    configuration.get(Color.class, "searchBackgroundColor", ChainsawConstants.FIND_LOGGER_BACKGROUND);
-            foreground =
-                    configuration.get(Color.class, "searchForegroundColor", ChainsawConstants.FIND_LOGGER_FOREGROUND);
+        Settings configuration = settingsManager.getGlobalConfiguration();
+        boolean loggerMatch = loggerRule != null && loggerRule.evaluate(loggingEventWrapper.getLoggingEvent(), null);
+        if (loggerMatch
+                || (colorizeSearch
+                        && loggingEventWrapper.isSearchMatch()
+                        && !configuration.getBoolean("bypassSearchColors", false))) {
+            background = applicationPreferenceModel.getSearchBackgroundColor();
+            foreground = applicationPreferenceModel.getSearchForegroundColor();
         } else {
-            if (colorizeSearch && !configuration.getBoolean("bypassSearchColors", false)) {
-                background = loggingEventWrapper.isSearchMatch()
-                        ? configuration.get(
-                                Color.class, "searchBackgroundColor", ChainsawConstants.FIND_LOGGER_BACKGROUND)
-                        : loggingEventWrapper.getBackground();
-                foreground = loggingEventWrapper.isSearchMatch()
-                        ? configuration.get(
-                                Color.class, "searchForegroundColor", ChainsawConstants.FIND_LOGGER_FOREGROUND)
-                        : loggingEventWrapper.getForeground();
-            } else {
-                background = loggingEventWrapper.getBackground();
-                foreground = loggingEventWrapper.getForeground();
-            }
+            background = loggingEventWrapper.getBackground();
+            foreground = loggingEventWrapper.getForeground();
         }
 
         /**
          * Colourize background based on row striping if the event still has default foreground and background color
          */
-        if (background.equals(ChainsawConstants.COLOR_DEFAULT_BACKGROUND)
-                && foreground.equals(ChainsawConstants.COLOR_DEFAULT_FOREGROUND)
-                && (row % 2) != 0) {
-            background = configuration.get(
-                    Color.class, "alternatingColorBackground", ChainsawConstants.COLOR_ODD_ROW_BACKGROUND);
-            foreground = configuration.get(
-                    Color.class, "alternatingColorForeground", ChainsawConstants.COLOR_ODD_ROW_FOREGROUND);
+        if (colIndex != ChainsawColumns.INDEX_LEVEL_COL_NAME && RuleColorizer.isSeverityBackground(background)) {
+            background = ChainsawConstants.COLOR_DEFAULT_BACKGROUND;
+            foreground = ChainsawConstants.COLOR_DEFAULT_FOREGROUND;
+        }
+        // Keep the entire selection visible when focus moves to Find. Leave event colors intact.
+        if (isSelected && flat) {
+            background = table.getSelectionBackground();
+            foreground = table.getSelectionForeground();
+        } else if (background.equals(ChainsawConstants.COLOR_DEFAULT_BACKGROUND)
+                && foreground.equals(ChainsawConstants.COLOR_DEFAULT_FOREGROUND)) {
+            boolean dark = FlatLaf.isLafDark();
+            if (isSelected) {
+                background = table.getSelectionBackground();
+                foreground = table.getSelectionForeground();
+            } else if (row % 2 != 0) {
+                background = configuration.getColor(
+                        "alternatingColorBackground",
+                        flat ? (dark ? DARK_STRIPE : LIGHT_STRIPE) : ChainsawConstants.COLOR_ODD_ROW_BACKGROUND);
+                foreground = configuration.getColor(
+                        "alternatingColorForeground",
+                        flat ? table.getForeground() : ChainsawConstants.COLOR_ODD_ROW_FOREGROUND);
+            } else {
+                background = table.getBackground();
+                foreground = table.getForeground();
+            }
         }
 
         component.setBackground(background);
         component.setForeground(foreground);
 
-        // update the background & foreground of the jtextpane using styles
-        if (multiLineTextPane != null) {
+        if (component == label) {
+            if (flat) {
+                label.setBorder(CELL_PADDING);
+            } else if (col == 0) {
+                label.setBorder(getLeftBorder(isSelected, 0));
+            } else if (col == table.getColumnCount() - 1) {
+                label.setBorder(getRightBorder(isSelected, 0));
+            } else {
+                label.setBorder(getMiddleBorder(isSelected, 0));
+            }
+        } else if (component == levelPanel) {
+            updateColors(levelTextPane, background, foreground);
+        } else if (component == multiLinePanel) {
             updateColors(multiLineTextPane, background, foreground);
+        } else {
+            updateColors(singleLineTextPane, background, foreground);
         }
-        updateColors(levelTextPane, background, foreground);
-        updateColors(singleLineTextPane, background, foreground);
 
         return component;
     }
@@ -663,6 +755,51 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
      }
      */
 
+    // Keep multiline events readable in a fixed-height row. The original remains available in Details.
+    private static String compactMessage(String text, int width) {
+        if (text.indexOf('\n') < 0 && text.indexOf('\r') < 0 && text.indexOf('\t') < 0) return text;
+        // A large trace may be repainted many times. Only assemble the visible prefix.
+        long limit = Math.max(1024, 2L * width + 128);
+        var result = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            if (result.length() >= limit && !Character.isLowSurrogate(text.charAt(i))) {
+                result.append('…');
+                break;
+            }
+            char c = text.charAt(i);
+            if (c == '\n' || c == '\r') {
+                if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') i++;
+                result.append(" ↵ ");
+                while (i + 1 < text.length() && (text.charAt(i + 1) == ' ' || text.charAt(i + 1) == '\t')) i++;
+            } else {
+                result.append(c == '\t' ? ' ' : c);
+            }
+        }
+        return result.toString();
+    }
+
+    // Limit styled-document layout to the visible prefix. Keep extra text for glyph rounding
+    // and bold highlights. Complex scripts and wrapped cells need the complete layout.
+    static String preview(String text, int width, FontMetrics metrics, boolean wrap) {
+        if (wrap || width <= 0 || text.length() <= 1024) {
+            return text;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch < 32 || ch > 126) {
+                return text;
+            }
+        }
+        long remaining = 2L * width + 128;
+        for (int i = 0; i < text.length(); i++) {
+            remaining -= metrics.charWidth(text.charAt(i));
+            if (remaining <= 0) {
+                return text.substring(0, i + 1);
+            }
+        }
+        return text;
+    }
+
     private void setHighlightAttributesInternal(Object matchSet, StyledDocument styledDocument) {
         if (!highlightSearchMatchText) {
             return;
@@ -688,6 +825,9 @@ public class TableColorizingRenderer extends DefaultTableCellRenderer {
     }
 
     private void bold(String textToBold, StyledDocument styledDocument) {
+        if (textToBold.isEmpty()) {
+            return;
+        }
         try {
             String lowerInput =
                     styledDocument.getText(0, styledDocument.getLength()).toLowerCase();

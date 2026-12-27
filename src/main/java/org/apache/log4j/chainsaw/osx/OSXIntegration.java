@@ -17,7 +17,7 @@
 package org.apache.log4j.chainsaw.osx;
 
 import java.awt.Desktop;
-import org.apache.log4j.chainsaw.logui.LogUI;
+import org.apache.log4j.chainsaw.logui.ChainsawWindows;
 
 /**
  * This class leverages the 'Desktop' awt API in order to follow Mac-specific UI guidelines.
@@ -28,24 +28,22 @@ import org.apache.log4j.chainsaw.logui.LogUI;
  */
 public class OSXIntegration {
     public static final boolean IS_OSX = System.getProperty("os.name").startsWith("Mac OS X");
-    private static final Desktop desktop = Desktop.getDesktop();
 
-    public static void init(final LogUI logUI) {
-        if (desktop.isSupported(Desktop.Action.APP_ABOUT)) {
-            desktop.setAboutHandler(e -> logUI.showAboutBox());
+    public static void init(ChainsawWindows app) {
+        var desktop = Desktop.getDesktop();
+        if (desktop.isSupported(Desktop.Action.APP_MENU_BAR)) desktop.setDefaultMenuBar(app.defaultMenu());
+        if (desktop.isSupported(Desktop.Action.APP_EVENT_REOPENED)) {
+            desktop.addAppEventListener((java.awt.desktop.AppReopenedListener) e -> app.reopen());
         }
-
+        if (desktop.isSupported(Desktop.Action.APP_ABOUT))
+            desktop.setAboutHandler(e -> app.reopen().showAboutBox());
         if (desktop.isSupported(Desktop.Action.APP_PREFERENCES)) {
-            desktop.setPreferencesHandler(e -> logUI.showApplicationPreferences());
+            desktop.setPreferencesHandler(e -> app.reopen().showApplicationPreferences());
         }
-
         if (desktop.isSupported(Desktop.Action.APP_QUIT_HANDLER)) {
-            desktop.setQuitHandler((e, r) -> {
-                if (logUI.exit()) {
-                    r.performQuit();
-                } else {
-                    r.cancelQuit();
-                }
+            desktop.setQuitHandler((event, response) -> {
+                if (app.quit()) response.performQuit();
+                else response.cancelQuit();
             });
         }
     }

@@ -37,7 +37,7 @@ public class ChainsawAbout extends JDialog {
     private final LogUI logUI;
 
     public ChainsawAbout(LogUI logUI) {
-        super(logUI, "About Chainsaw v2", true);
+        super(logUI, "About Chainsaw", true);
         this.logUI = logUI;
         setBackground(Color.white);
         getContentPane().setLayout(new BorderLayout());

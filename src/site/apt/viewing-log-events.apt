@@ -46,7 +46,7 @@ Log Messages
 
 [images/log-pane.png]
 
-  This contains all of the log messages that we have seen from this receiver.
+  This contains all of the log messages that we have seen from this source.
   Each log event is a separate row in this table, and each field in the log event
   corresponds to a column.
 

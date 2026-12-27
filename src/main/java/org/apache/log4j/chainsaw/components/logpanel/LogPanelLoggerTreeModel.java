@@ -21,6 +21,7 @@ import javax.swing.*;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.MutableTreeNode;
+import javax.swing.tree.TreeNode;
 import org.apache.log4j.chainsaw.components.loggernamepanel.LoggerNameListener;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -35,7 +36,7 @@ public class LogPanelLoggerTreeModel extends DefaultTreeModel implements LoggerN
     private final Logger logger = LogManager.getLogger(LogPanelLoggerTreeModel.class);
 
     LogPanelLoggerTreeModel() {
-        super(new LogPanelTreeNode("Root Logger"));
+        super(new LogPanelTreeNode("All loggers"));
     }
 
     /* (non-Javadoc)
@@ -147,6 +148,8 @@ public class LogPanelLoggerTreeModel extends DefaultTreeModel implements LoggerN
      * @return array of strings representing the package hierarchy
      */
     private String[] tokenize(String loggerName) {
+        // Shortened package initials are ambiguous. Keep the exact logger as one selectable leaf.
+        if (loggerName.indexOf('.') == 1 && loggerName.lastIndexOf('.') > 1) return new String[] {loggerName};
         StringTokenizer tok = new StringTokenizer(loggerName, ".");
 
         String[] tokens = new String[tok.countTokens()];
@@ -160,11 +163,19 @@ public class LogPanelLoggerTreeModel extends DefaultTreeModel implements LoggerN
         return tokens;
     }
 
+    public static String displayName(Object node) {
+        return node instanceof LogPanelTreeNode logger ? logger.label : node.toString();
+    }
+
     private static class LogPanelTreeNode extends DefaultMutableTreeNode {
-        protected static Comparator nodeComparator = (o1, o2) -> o1.toString().compareToIgnoreCase(o2.toString());
+        private final String label;
+        private static final Comparator<TreeNode> nodeComparator =
+                Comparator.comparing(LogPanelLoggerTreeModel::displayName, String.CASE_INSENSITIVE_ORDER);
 
         private LogPanelTreeNode(String logName) {
             super(logName);
+            int dot = logName.lastIndexOf('.');
+            label = dot < 0 ? logName : logName.substring(dot + 1) + "  ·  " + logName.substring(0, dot);
         }
 
         public void insert(MutableTreeNode newChild, int childIndex) {

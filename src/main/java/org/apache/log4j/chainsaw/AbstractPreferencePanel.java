@@ -76,7 +76,7 @@ public abstract class AbstractPreferencePanel extends JPanel {
 
         titleLabel.setFont(titleLabel.getFont().deriveFont(16.0f));
         titleLabel.setBorder(BorderFactory.createEtchedBorder());
-        titleLabel.setBackground(Color.white);
+        titleLabel.setBackground(UIManager.getColor("TextField.background"));
         titleLabel.setOpaque(true);
 
         selectedPrefPanel.add(titleLabel, BorderLayout.NORTH);

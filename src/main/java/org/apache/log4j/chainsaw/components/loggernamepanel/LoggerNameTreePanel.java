@@ -29,7 +29,6 @@ import org.apache.log4j.chainsaw.JTextComponentFormatter;
 import org.apache.log4j.chainsaw.PopupListener;
 import org.apache.log4j.chainsaw.color.RuleColorizer;
 import org.apache.log4j.chainsaw.components.elements.SmallButton;
-import org.apache.log4j.chainsaw.components.elements.SmallToggleButton;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanelLoggerTreeModel;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanelPreferenceModel;
@@ -80,7 +79,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
     private final JButton expandButton = new SmallButton();
     private final Action focusOnAction;
     private final Action clearRefineFocusAction;
-    private final SmallToggleButton focusOnLoggerButton = new SmallToggleButton();
+    private final JToggleButton focusOnLoggerButton = new JToggleButton();
     private final Set<String> hiddenSet = new HashSet<>();
     private final Action hideAction;
     private final Action hideSubLoggersAction;
@@ -90,10 +89,24 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
     private final JDialog ignoreDialog = new JDialog();
     private final JDialog ignoreExpressionDialog = new JDialog();
     private final JDialog alwaysDisplayExpressionDialog = new JDialog();
-    private final JLabel ignoreSummary = new JLabel("0 hidden loggers");
-    private final JLabel ignoreExpressionSummary = new JLabel("Ignore expression");
-    private final JLabel alwaysDisplayExpressionSummary = new JLabel("Always displayed expression");
-    private final SmallToggleButton ignoreLoggerButton = new SmallToggleButton();
+
+    public void release() {
+        ignoreDialog.dispose();
+        ignoreExpressionDialog.dispose();
+        alwaysDisplayExpressionDialog.dispose();
+    }
+
+    private static final int SERVICE_LIMIT = 128;
+    private static final String ALL_SERVICES = "All services";
+    private final Set<String> serviceNames = new LinkedHashSet<>();
+    private final JComboBox<String> services = new JComboBox<>(new String[] {ALL_SERVICES});
+    private String selectedService;
+    private final JTextField selectedPath = new JTextField();
+    private final JMenu filters = new JMenu("Filters");
+    private final JMenuItem ignoreSummary = new JMenuItem("Hidden loggers");
+    private final JMenuItem ignoreExpressionSummary = new JMenuItem("Ignore expression");
+    private final JMenuItem alwaysDisplayExpressionSummary = new JMenuItem("Always displayed expression");
+    private final JToggleButton ignoreLoggerButton = new JToggleButton();
     private final EventListenerList listenerList = new EventListenerList();
     private final JTree logTree;
 
@@ -133,10 +146,6 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         setLayout(new BorderLayout());
         ignoreExpressionEntryField.setPreferredSize(new Dimension(300, 150));
         alwaysDisplayExpressionEntryField.setPreferredSize(new Dimension(300, 150));
-        alwaysDisplayExpressionSummary.setMinimumSize(new Dimension(10, alwaysDisplayExpressionSummary.getHeight()));
-        ignoreExpressionSummary.setMinimumSize(new Dimension(10, ignoreExpressionSummary.getHeight()));
-        ignoreSummary.setMinimumSize(new Dimension(10, ignoreSummary.getHeight()));
-
         JTextComponentFormatter.applySystemFontAndSize(ignoreExpressionEntryField);
         JTextComponentFormatter.applySystemFontAndSize(alwaysDisplayExpressionEntryField);
 
@@ -155,7 +164,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
                         && !hidden
                         && selectedLoggerName != null
                         && !"".equals(selectedLoggerName)
-                        && (e.m_logger.startsWith(selectedLoggerName + ".") || e.m_logger.endsWith(selectedLoggerName));
+                        && inBranch(e.m_logger, selectedLoggerName);
             }
         };
 
@@ -233,7 +242,38 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         setupListeners();
         configureToolbarPanel();
 
-        add(toolbar, BorderLayout.NORTH);
+        JPanel header = new JPanel(new BorderLayout());
+        services.getAccessibleContext().setAccessibleName("Service");
+        services.setPrototypeDisplayValue(ALL_SERVICES);
+        var serviceRenderer = new DefaultListCellRenderer();
+        serviceRenderer.putClientProperty("html.disable", Boolean.TRUE);
+        services.setRenderer(serviceRenderer);
+        services.setVisible(false);
+        services.addActionListener(e -> {
+            String selected = (String) services.getSelectedItem();
+            String next = selected == null || selected.isBlank() || ALL_SERVICES.equals(selected) ? null : selected;
+            if (!Objects.equals(next, selectedService)) {
+                selectedService = next;
+                services.setToolTipText(next);
+                fireChangeEvent();
+            }
+        });
+        header.add(services, BorderLayout.NORTH);
+        header.setBorder(BorderFactory.createEmptyBorder(4, 5, 3, 5));
+        var tools = new JPanel(new BorderLayout(0, 3));
+        tools.add(toolbar, BorderLayout.NORTH);
+        tools.add(loggerSearch(), BorderLayout.CENTER);
+        header.add(tools, BorderLayout.CENTER);
+        JPanel actions = new JPanel(new GridLayout(1, 2, 4, 0));
+        actions.setBorder(BorderFactory.createEmptyBorder(4, 0, 2, 0));
+        actions.add(focusOnLoggerButton);
+        actions.add(ignoreLoggerButton);
+        header.add(actions, BorderLayout.SOUTH);
+        add(header, BorderLayout.NORTH);
+        logTree.getAccessibleContext().setAccessibleName("Loggers");
+        logTree.setRowHeight(
+                Math.max(24, logTree.getFontMetrics(logTree.getFont()).getHeight() + 6));
+        logTree.setBorder(BorderFactory.createEmptyBorder(3, 3, 3, 3));
         add(scrollTree, BorderLayout.CENTER);
 
         ignoreDialog.setTitle("Hidden/Ignored Loggers");
@@ -245,51 +285,26 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         alwaysDisplayExpressionDialog.setTitle("Always displayed Expression");
         alwaysDisplayExpressionDialog.setModal(true);
 
-        JPanel ignorePanel = new JPanel();
-        ignorePanel.setLayout(new BoxLayout(ignorePanel, BoxLayout.Y_AXIS));
-        JPanel ignoreSummaryPanel = new JPanel();
-        ignoreSummaryPanel.setLayout(new BoxLayout(ignoreSummaryPanel, BoxLayout.X_AXIS));
-        ignoreSummaryPanel.add(ignoreSummary);
-
-        JButton btnShowIgnoreDialog = new SmallButton.Builder()
-                .name("...")
-                .shortDescription("Click to view and manage your hidden/ignored loggers")
-                .action(() -> LogPanel.centerAndSetVisible(ignoreDialog))
-                .build();
-
-        ignoreSummaryPanel.add(btnShowIgnoreDialog);
-        ignorePanel.add(ignoreSummaryPanel);
-
-        JPanel ignoreExpressionPanel = new JPanel();
-        ignoreExpressionPanel.setLayout(new BoxLayout(ignoreExpressionPanel, BoxLayout.X_AXIS));
-        ignoreExpressionPanel.add(ignoreExpressionSummary);
-
-        JButton btnShowIgnoreExpressionDialog = new SmallButton.Builder()
-                .name("...")
-                .shortDescription("Click to view and manage your hidden/ignored expression")
-                .action(() -> LogPanel.centerAndSetVisible(ignoreExpressionDialog))
-                .build();
-        ignoreExpressionPanel.add(btnShowIgnoreExpressionDialog);
-
-        ignorePanel.add(ignoreExpressionPanel);
-
-        JPanel alwaysDisplayExpressionPanel = new JPanel();
-        alwaysDisplayExpressionPanel.setLayout(new BoxLayout(alwaysDisplayExpressionPanel, BoxLayout.X_AXIS));
-        alwaysDisplayExpressionPanel.add(alwaysDisplayExpressionSummary);
-
-        JButton btnShowAlwaysDisplayExpressionDialog = new SmallButton.Builder()
-                .name("...")
-                .shortDescription("Click to view and manage your always-displayed expression")
-                .action(() -> LogPanel.centerAndSetVisible(alwaysDisplayExpressionDialog))
-                .build();
-
-        alwaysDisplayExpressionPanel.add(btnShowAlwaysDisplayExpressionDialog);
-
-        ignorePanel.add(alwaysDisplayExpressionPanel);
-
-        add(ignorePanel, BorderLayout.SOUTH);
+        var footer = new JMenuBar();
+        footer.setBorderPainted(false);
+        ignoreSummary.addActionListener(e -> LogPanel.centerAndSetVisible(ignoreDialog));
+        ignoreExpressionSummary.addActionListener(e -> LogPanel.centerAndSetVisible(ignoreExpressionDialog));
+        alwaysDisplayExpressionSummary.addActionListener(
+                e -> LogPanel.centerAndSetVisible(alwaysDisplayExpressionDialog));
+        filters.add(ignoreSummary);
+        filters.add(ignoreExpressionSummary);
+        filters.add(alwaysDisplayExpressionSummary);
+        footer.add(filters);
+        selectedPath.setEditable(false);
+        selectedPath.getAccessibleContext().setAccessibleName("Selected logger");
+        selectedPath.setVisible(false);
+        var status = new JPanel(new BorderLayout());
+        status.add(selectedPath, BorderLayout.NORTH);
+        status.add(footer, BorderLayout.SOUTH);
+        add(status, BorderLayout.SOUTH);
 
         ignoreList.setModel(new DefaultListModel());
+        updateDisplay();
         ignoreList.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -434,6 +449,10 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         listenerList.add(ChangeListener.class, l);
     }
 
+    public JTree getLoggerTree() {
+        return logTree;
+    }
+
     public Rule getLoggerColorRule() {
         return colorRuleDelegate;
     }
@@ -467,10 +486,18 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         }
     }
 
+    private static boolean inBranch(String logger, String branch) {
+        return logger != null
+                && (logger.equals(branch)
+                        || (logger.startsWith(branch)
+                                && logger.length() > branch.length()
+                                && logger.charAt(branch.length()) == '.'));
+    }
+
     private boolean isHiddenLogger(String loggerName) {
         for (Object aHiddenSet : hiddenSet) {
             String hiddenLoggerEntry = aHiddenSet.toString();
-            if (loggerName.startsWith(hiddenLoggerEntry + ".") || loggerName.endsWith(hiddenLoggerEntry)) {
+            if (inBranch(loggerName, hiddenLoggerEntry)) {
                 return true;
             }
         }
@@ -597,35 +624,96 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
     private void configureToolbarPanel() {
         toolbar.setFloatable(false);
 
-        expandButton.setAction(expandAction);
-        expandButton.setText(null);
-        collapseButton.setAction(collapseAction);
-        collapseButton.setText(null);
-        focusOnLoggerButton.setAction(focusOnAction);
-        focusOnLoggerButton.setText(null);
-        ignoreLoggerButton.setAction(hideAction);
-        ignoreLoggerButton.setText(null);
-
-        expandButton.setFont(expandButton.getFont().deriveFont(Font.BOLD));
-        collapseButton.setFont(collapseButton.getFont().deriveFont(Font.BOLD));
-
-        editLoggerButton.setAction(editLoggerAction);
-        editLoggerButton.setText(null);
-        closeButton.setAction(closeAction);
-        closeButton.setText(null);
-
+        toolbar.add(Box.createHorizontalStrut(6));
+        var title = new JLabel("Loggers");
+        title.setFont(title.getFont().deriveFont(Font.BOLD));
+        toolbar.add(title);
+        toolbar.add(Box.createHorizontalGlue());
+        configureButton(expandButton, expandAction, "+");
+        configureButton(collapseButton, collapseAction, "−");
+        configureButton(closeButton, closeAction, "×");
         toolbar.add(expandButton);
         toolbar.add(collapseButton);
-        toolbar.addSeparator();
-        toolbar.add(focusOnLoggerButton);
-        toolbar.add(ignoreLoggerButton);
-
-        //    toolbar.add(editLoggerButton);
-        toolbar.addSeparator();
-
-        toolbar.add(Box.createHorizontalGlue());
         toolbar.add(closeButton);
-        toolbar.add(Box.createHorizontalStrut(5));
+        configureButton(focusOnLoggerButton, focusOnAction, "Focus");
+        configureButton(ignoreLoggerButton, hideAction, "Hide");
+        editLoggerButton.setAction(editLoggerAction);
+    }
+
+    private JTextField loggerSearch() {
+        var search = new JTextField();
+        String hint = "Find logger by name or path. Press Enter for the next match.";
+        search.getAccessibleContext().setAccessibleName("Find logger");
+        search.putClientProperty("JTextField.placeholderText", "Find logger");
+        search.putClientProperty("JTextField.showClearButton", true);
+        search.setToolTipText(hint);
+        search.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                clearError();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                clearError();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                clearError();
+            }
+
+            private void clearError() {
+                search.putClientProperty("JComponent.outline", null);
+                search.setToolTipText(hint);
+            }
+        });
+        search.addActionListener(e -> {
+            String query = search.getText().strip();
+            TreePath match = query.isEmpty() ? null : nextLogger(query);
+            boolean missing = !query.isEmpty() && match == null;
+            search.putClientProperty("JComponent.outline", missing ? "error" : null);
+            search.setToolTipText(missing ? "No match. Enter another logger name." : hint);
+            if (match != null) {
+                logTree.setSelectionPath(match);
+                logTree.scrollPathToVisible(match);
+            }
+        });
+        return search;
+    }
+
+    // Traverse the model only on Enter. Collapsed branches must be searchable too.
+    private TreePath nextLogger(String query) {
+        var root = (DefaultMutableTreeNode) logTreeModel.getRoot();
+        var selected = logTree.getLastSelectedPathComponent();
+        boolean afterSelection = selected == null || selected == root;
+        boolean qualified = query.contains(".");
+        DefaultMutableTreeNode first = null;
+        var nodes = root.preorderEnumeration();
+        while (nodes.hasMoreElements()) {
+            var node = (DefaultMutableTreeNode) nodes.nextElement();
+            if (node == root) continue;
+            String name = qualified ? getLoggerName(new TreePath(node.getPath())) : node.toString();
+            for (int i = 0; i <= name.length() - query.length(); i++) {
+                if (name.regionMatches(true, i, query, 0, query.length())) {
+                    if (afterSelection) return new TreePath(node.getPath());
+                    if (first == null) first = node;
+                    break;
+                }
+            }
+            if (node == selected) afterSelection = true;
+        }
+        return first == null ? null : new TreePath(first.getPath());
+    }
+
+    private static void configureButton(AbstractButton button, Action action, String label) {
+        button.setHideActionText(true);
+        button.setAction(action);
+        button.setIcon(null);
+        button.setText(label);
+        if (label.length() == 1)
+            button.getAccessibleContext()
+                    .setAccessibleName(action.getValue(Action.NAME).toString());
     }
 
     private Action createClearIgnoreListAction() {
@@ -695,7 +783,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
 
         action.putValue(Action.NAME, "Edit filters/colors");
         action.putValue(Action.SHORT_DESCRIPTION, "Allows you to specify filters and coloring for this Logger");
-        action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.ICON_EDIT_RECEIVER));
+        action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.ICON_EDIT));
         action.setEnabled(false);
 
         return action;
@@ -893,9 +981,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         };
 
         action.putValue(Action.NAME, "Focus");
-        action.putValue(
-                Action.SHORT_DESCRIPTION,
-                "Allows you to Focus on the selected logger by setting a filter that discards all but this Logger");
+        action.putValue(Action.SHORT_DESCRIPTION, "Show only the selected logger and its descendants");
         action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.WINDOW_ICON));
 
         action.setEnabled(false);
@@ -962,6 +1048,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
                 String selectedLoggerName = getCurrentlySelectedLoggerName();
 
                 if (selectedLoggerName != null) {
+                    if (isFocusOnSelected()) setFocusOnSelected(false);
                     toggleHiddenLogger(selectedLoggerName);
                     logTreeModel.nodeChanged(
                             (TreeNode) logTree.getSelectionPath().getLastPathComponent());
@@ -974,9 +1061,8 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
             }
         };
 
-        action.putValue(
-                Action.SHORT_DESCRIPTION,
-                "Adds the selected Logger to your Ignore list, filtering those events from view");
+        action.setEnabled(false);
+        action.putValue(Action.SHORT_DESCRIPTION, "Hide or restore the selected logger and its descendants");
 
         return action;
     }
@@ -1108,10 +1194,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
             defineColorRuleForLoggerAction.putValue(Action.NAME, "Define color rule for '" + selectedLoggerName + "'");
         }
 
-        // need to ensure the button doens't update itself with the text, looks stupid otherwise
         hideSubLoggersAction.putValue(Action.NAME, "Ignore loggers below selection");
-        focusOnLoggerButton.setText(null);
-        ignoreLoggerButton.setText(null);
     }
 
     /**
@@ -1134,6 +1217,10 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
             boolean focusOnSelected = isFocusOnSelected();
             //          editLoggerAction.setEnabled(path != null);
             currentlySelectedLoggerName = getCurrentlySelectedLoggerName();
+            selectedPath.setText(currentlySelectedLoggerName);
+            selectedPath.setCaretPosition(selectedPath.getText().length());
+            selectedPath.setVisible(!selectedPath.getText().isEmpty());
+            selectedPath.setToolTipText("Logger · " + selectedPath.getText());
             focusOnAction.setEnabled((path != null)
                     && (node != null)
                     && (node.getParent() != null)
@@ -1234,9 +1321,17 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
 
     private void updateDisplay() {
         updateHiddenSetModels();
-        updateIgnoreSummary();
-        updateIgnoreExpressionSummary();
-        updateAlwaysDisplayExpressionSummary();
+        int active = hiddenSet.size()
+                + (ignoreExpressionRule == null ? 0 : 1)
+                + (alwaysDisplayExpressionRule == null ? 0 : 1);
+        filters.setText(active == 0 ? "Filters" : "Filters (" + active + ")");
+        ignoreSummary.setText("Hidden loggers (" + hiddenSet.size() + ")");
+        ignoreExpressionSummary.setText(
+                ignoreExpressionRule == null ? "Hide by expression" : "Hide by expression (active)");
+        alwaysDisplayExpressionSummary.setText(
+                alwaysDisplayExpressionRule == null
+                        ? "Always show by expression"
+                        : "Always show by expression (active)");
     }
 
     private void updateHiddenSetModels() {
@@ -1248,19 +1343,6 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         for (String aSortedIgnoreList : sortedIgnoreList) {
             model.addElement(aSortedIgnoreList);
         }
-    }
-
-    private void updateIgnoreSummary() {
-        ignoreSummary.setText(ignoreList.getModel().getSize() + " hidden loggers");
-    }
-
-    private void updateIgnoreExpressionSummary() {
-        ignoreExpressionSummary.setText(ignoreExpressionRule != null ? "Ignore (set)" : "Ignore (unset)");
-    }
-
-    private void updateAlwaysDisplayExpressionSummary() {
-        alwaysDisplayExpressionSummary.setText(
-                alwaysDisplayExpressionRule != null ? "Always displayed (set)" : "Always displayed (unset)");
     }
 
     private void toggleFocusOnState() {
@@ -1298,6 +1380,27 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         updateAlwaysDisplayExpression(alwaysDisplayExpression);
     }
 
+    /** Collect suggestions once per source without retaining an unlimited history of unit names. */
+    public void serviceAdded(String name) {
+        if (name == null || name.isBlank() || ALL_SERVICES.equals(name) || serviceNames.contains(name)) return;
+        if (serviceNames.size() >= SERVICE_LIMIT || name.length() > 255) {
+            if (!services.isEditable()) services.setEditable(true);
+        } else {
+            serviceNames.add(name);
+            services.addItem(name);
+        }
+        services.setVisible(true);
+    }
+
+    public void clearServices() {
+        if (!services.isVisible()) return;
+        services.setSelectedIndex(0);
+        services.setEditable(false);
+        services.setModel(new DefaultComboBoxModel<>(new String[] {ALL_SERVICES}));
+        serviceNames.clear();
+        services.setVisible(false);
+    }
+
     public void loggerNameAdded(String loggerName) {
         // no-op
     }
@@ -1311,8 +1414,9 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
         }
 
         // loggernameAdded runs on EDT
-        logTreeModel.loggerNameAdded(currentlySelectedLoggerName);
-        EventQueue.invokeLater(() -> setFocusOn(currentlySelectedLoggerName));
+        String branch = currentlySelectedLoggerName;
+        logTreeModel.loggerNameAdded(branch);
+        EventQueue.invokeLater(() -> setFocusOn(branch));
     }
 
     private class LoggerNameTreeCellRenderer extends DefaultTreeCellRenderer {
@@ -1322,7 +1426,10 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
 
             //      panel.setLayout(new FlowLayout(FlowLayout.LEFT, 0, 0));
             //      panel.add(this);
+            putClientProperty("html.disable", Boolean.TRUE);
             setLeafIcon(null);
+            setClosedIcon(null);
+            setOpenIcon(null);
             setOpaque(false);
         }
 
@@ -1335,35 +1442,14 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
             JLabel component =
                     (JLabel) super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, focus);
 
-            Font originalFont = new Font(
-                    component.getFont().getName(),
-                    component.getFont().getStyle(),
-                    component.getFont().getSize());
-
-            int style = Font.PLAIN;
-
-            if (sel && focusOnLoggerButton.isSelected()) {
-                style = style | Font.BOLD;
+            var node = (DefaultMutableTreeNode) value;
+            component.setText(LogPanelLoggerTreeModel.displayName(node));
+            int style = node.isRoot() || sel ? Font.BOLD : Font.PLAIN;
+            if (!hiddenSet.isEmpty() && hiddenSet.contains(getLoggerName(new TreePath(node.getPath())))) {
+                style |= Font.ITALIC;
             }
-
-            String loggerName = getLoggerName(new TreePath(((DefaultMutableTreeNode) value).getPath()));
-
-            if (hiddenSet.contains(loggerName)) {
-                //        component.setEnabled(false);
-                //        component.setIcon(leaf?null:getDefaultOpenIcon());
-                style = style | Font.ITALIC;
-
-                //        logger.debug("TreeRenderer: '" + logger + "' is in hiddenSet, italicizing");
-            } else {
-                //          logger.debug("TreeRenderer: '" + logger + "' is NOT in hiddenSet, leaving plain");
-                //        component.setEnabled(true);
-            }
-
-            Font font2 = originalFont.deriveFont(style);
-            if (font2 != null) {
-                component.setFont(font2);
-            }
-
+            Font base = tree.getFont();
+            component.setFont(style == Font.PLAIN ? base : base.deriveFont(style));
             return component;
         }
     }
@@ -1486,6 +1572,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
     class VisibilityRuleDelegate extends AbstractRule {
         @Override
         public boolean evaluate(ChainsawLoggingEvent event, Map matches) {
+            if (selectedService != null && !selectedService.equals(event.getProperty("SERVICE"))) return false;
             String selectedLoggerName = getCurrentlySelectedLoggerName();
             boolean hiddenLogger = event.m_logger != null && isHiddenLogger(event.m_logger);
             boolean hiddenExpression = (ignoreExpressionRule != null && ignoreExpressionRule.evaluate(event, null));
@@ -1500,9 +1587,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
             boolean result = (event.m_logger != null) && !hidden;
 
             if (result && isFocusOnSelected()) {
-                result = (event.m_logger != null
-                        && (event.m_logger.startsWith(selectedLoggerName + ".")
-                                || event.m_logger.endsWith(selectedLoggerName)));
+                result = inBranch(event.m_logger, selectedLoggerName);
             }
 
             return result;

@@ -1,0 +1,17 @@
+Dez. 20, 2026 2:05:06 PM demo.Store save
+SCHWERWIEGEND: Über SEVERE
+java.lang.IllegalStateException: failed
+	at demo.Store.save(Store.java:42)
+
+Dez. 20, 2026 2:05:06 PM demo.Store save
+WARNUNG: Über WARNING
+Dez. 20, 2026 2:05:06 PM demo.Store save
+INFORMATION: Über INFO
+Dez. 20, 2026 2:05:06 PM demo.Store save
+KONFIGURATION: Über CONFIG
+Dez. 20, 2026 2:05:06 PM demo.Store save
+FEIN: Über FINE
+Dez. 20, 2026 2:05:06 PM demo.Store save
+FEINER: Über FINER
+Dez. 20, 2026 2:05:06 PM demo.Store save
+AM FEINSTEN: Über FINEST

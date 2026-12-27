@@ -16,11 +16,12 @@
  */
 package org.apache.log4j.chainsaw.components.logpanel;
 
+import java.awt.Insets;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import javax.swing.*;
 import org.apache.log4j.chainsaw.components.elements.SmallButton;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 
 public class ElementFactory {
     public static SmallButton createFindNextButton(Runnable action) {
@@ -28,11 +29,12 @@ public class ElementFactory {
                 .action(action)
                 .name("Find next")
                 .text("")
-                .smallIconUrl(ChainsawIcons.DOWN)
                 .shortDescription("Find the next occurrence of the rule from the current row")
                 .keyStroke(KeyStroke.getKeyStroke("F3"))
                 .build();
 
+        ToolbarIcon.FIND_NEXT.install(button);
+        button.setMargin(new Insets(1, 4, 1, 4));
         button.getActionMap().put(button.getActionName(), button.getAction());
         button.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
                 .put(button.getActionAcceleratorKey(), button.getActionName());
@@ -44,11 +46,12 @@ public class ElementFactory {
                 .action(action)
                 .name("Find previous")
                 .text("")
-                .smallIconUrl(ChainsawIcons.UP)
                 .shortDescription("Find the previous occurrence of the rule from the current row")
                 .keyStroke(KeyStroke.getKeyStroke(KeyEvent.VK_F3, InputEvent.SHIFT_MASK))
                 .build();
 
+        ToolbarIcon.FIND_PREVIOUS.install(button);
+        button.setMargin(new Insets(1, 4, 1, 4));
         button.getActionMap().put(button.getActionName(), button.getAction());
         button.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
                 .put(button.getActionAcceleratorKey(), button.getActionName());

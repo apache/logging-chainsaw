@@ -19,72 +19,72 @@ package org.apache.log4j.chainsaw.file;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
-import java.net.URL;
 import javax.swing.*;
+import org.apache.log4j.chainsaw.icons.ChainsawIcons;
 import org.apache.log4j.chainsaw.logui.LogUI;
 import org.apache.log4j.chainsaw.osx.OSXIntegration;
-import org.apache.log4j.chainsaw.prefs.MRUFileList;
+import org.apache.log4j.chainsaw.source.JavaLayout;
 
 /**
  * The complete File Menu for the main GUI, containing
- * the Load, Save, Close Welcome Tab, and Exit actions
+ * the Open, Save, New Tab, Close Tab and Exit actions
  *
  * @author Paul Smith &lt;psmith@apache.org&gt;
  * @author Scott Deboy &lt;sdeboy@apache.org&gt;
  */
 public class FileMenu extends JMenu {
-    private final Action loadReceiverAction;
+    final Action investigations;
+    final Action snapshot;
+    final Action ssh;
+    final Action docker;
     private final Action exitAction;
     private final Action loadLog4JAction;
-    private final Action loadUtilLoggingAction;
-    private final Action remoteLog4JAction;
-    private final Action remoteUtilLoggingAction;
+    private final JMenuItem closeTab;
+    private final Runnable recentChanged;
+
+    public void release(LogUI ui) {
+        ui.recentFiles().removeChangeListener(recentChanged);
+    }
+
+    public void setCloseEnabled(boolean enabled) {
+        closeTab.setEnabled(enabled);
+    }
+
+    private final Action stopAction;
+    private final Action reconnectAction;
     private final Action saveAction;
 
-    public FileMenu(final LogUI logUI) {
+    private final JournalBookmarksMenu bookmarks;
+
+    public FileMenu(final LogUI logUI, JournalBookmarksMenu bookmarks) {
         super("File");
+        this.bookmarks = bookmarks;
         setMnemonic(KeyEvent.VK_F);
 
-        loadReceiverAction = new AbstractAction("Load Receiver") {
-            public void actionPerformed(ActionEvent actionEvent) {
-                logUI.loadReceiver();
+        loadLog4JAction = new AbstractAction("Open and Follow…", new ImageIcon(ChainsawIcons.FILE_OPEN)) {
+            public void actionPerformed(ActionEvent e) {
+                chooseFile(logUI, true, new JFileChooser());
             }
         };
-
-        loadLog4JAction = null;
-        //            new FileLoadAction(
-        //                logUI, new XMLDecoder(logUI), "Open log4j XML-formatted file (.xml or .zip)...", false);
-
-        //        loadLog4JAction.putValue(
-        //            Action.ACCELERATOR_KEY,
-        //            KeyStroke.getKeyStroke(KeyEvent.VK_O, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
-        //        loadLog4JAction.putValue(Action.MNEMONIC_KEY, KeyEvent.VK_L);
-        //        loadLog4JAction.putValue(Action.SHORT_DESCRIPTION, "Loads events from a local XMLLayout-formatted file
-        // ");
-        //        loadLog4JAction.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.FILE_OPEN));
-
-        loadUtilLoggingAction = null;
-        //            new FileLoadAction(
-        //                logUI, new UtilLoggingXMLDecoder(logUI),
-        //                "Open util.logging XML-formatted file (.xml or .zip)...", false);
-
-        remoteLog4JAction = null;
-        //            new FileLoadAction(
-        //                logUI, new XMLDecoder(logUI), "Open remote log4j XML-formatted file (.xml or .zip)...",
-        //                true);
-        remoteUtilLoggingAction = null;
-        //            new FileLoadAction(
-        //                logUI, new UtilLoggingXMLDecoder(logUI),
-        //                "Open remote util.logging XML-formatted file (.xml or .zip)...", true);
+        loadLog4JAction.putValue(
+                Action.ACCELERATOR_KEY,
+                KeyStroke.getKeyStroke(
+                        KeyEvent.VK_O, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        loadLog4JAction.putValue(Action.SHORT_DESCRIPTION, "Open a text log and follow new lines");
+        stopAction = new AbstractAction("Stop Reading", new ImageIcon(ChainsawIcons.ICON_STOP)) {
+            public void actionPerformed(ActionEvent e) {
+                logUI.stopReading();
+            }
+        };
+        stopAction.putValue(Action.SHORT_DESCRIPTION, "Stop reading the current log and keep its events");
+        stopAction.putValue(
+                Action.ACCELERATOR_KEY,
+                KeyStroke.getKeyStroke(
+                        KeyEvent.VK_PERIOD, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        stopAction.setEnabled(false);
 
         saveAction = new FileSaveAction(logUI);
-
-        JMenuItem loadReceiver = new JMenuItem(loadReceiverAction);
-        JMenuItem loadLog4JFile = new JMenuItem(loadLog4JAction);
-        JMenuItem loadUtilLoggingFile = new JMenuItem(loadUtilLoggingAction);
-        JMenuItem remoteLog4JFile = new JMenuItem(remoteLog4JAction);
-        JMenuItem remoteUtilLoggingFile = new JMenuItem(remoteUtilLoggingAction);
-        JMenuItem saveFile = new JMenuItem(saveAction);
+        saveAction.setEnabled(false);
 
         exitAction = new AbstractAction() {
             public void actionPerformed(ActionEvent e) {
@@ -102,61 +102,164 @@ public class FileMenu extends JMenu {
 
         JMenuItem menuItemExit = new JMenuItem(exitAction);
 
-        add(loadReceiver);
-        //        add(loadLog4JFile);
-        //        add(loadUtilLoggingFile);
-        //        addSeparator();
-        //        add(remoteLog4JFile);
-        //        add(remoteUtilLoggingFile);
-        //        addSeparator();
-        //        add(saveFile);
-        //        addSeparator();
+        add(logUI.newWindowItem());
+        var newTab = add("New Tab");
+        newTab.setAccelerator(KeyStroke.getKeyStroke(
+                KeyEvent.VK_T, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        newTab.addActionListener(e -> logUI.newTab());
+        add(loadLog4JAction);
+        snapshot = new AbstractAction("Open Snapshot…") {
+            public void actionPerformed(ActionEvent e) {
+                chooseFile(logUI, false, new JFileChooser());
+            }
+        };
+        add(snapshot);
+        add(new AbstractAction("Browse Large Log…") {
+            public void actionPerformed(ActionEvent e) {
+                var chooser = new JFileChooser();
+                if (chooser.showOpenDialog(logUI) == JFileChooser.APPROVE_OPTION) {
+                    new LazyLogWindow(logUI, chooser.getSelectedFile().toPath()).setVisible(true);
+                }
+            }
+        });
+        ssh = new AbstractAction("Stream over SSH…") {
+            public void actionPerformed(ActionEvent e) {
+                openSshDialog(logUI, null);
+            }
+        };
+        add(ssh);
+        docker = new AbstractAction("Open Docker logs…") {
+            public void actionPerformed(ActionEvent e) {
+                bookmarks.openDockerLogs();
+            }
+        };
+        add(docker);
+        add(new AbstractAction("Open with Java Layout…") {
+            public void actionPerformed(ActionEvent e) {
+                openWithLayout(logUI);
+            }
+        });
+        add(new AbstractAction("Use Automatic Detection for New Lines") {
+            public void actionPerformed(ActionEvent e) {
+                var panel = logUI.getCurrentLogPanel();
+                if (panel != null && panel.getLogSource() != null) {
+                    panel.getLogSource().setLayout(null);
+                }
+            }
+        });
+        reconnectAction = new AbstractAction("Reconnect") {
+            public void actionPerformed(ActionEvent event) {
+                logUI.reconnectSource();
+            }
+        };
+        reconnectAction.setEnabled(false);
+        add(reconnectAction);
+        add(stopAction);
+        var close = new JMenuItem("Close Tab");
+        close.setAccelerator(KeyStroke.getKeyStroke(
+                KeyEvent.VK_W, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        close.addActionListener(e -> logUI.closeSelectedTab());
+        close.setEnabled(false);
+        add(close);
+        closeTab = close;
+        add(saveAction);
+        addSeparator();
 
-        final JMenu mrulog4j = new JMenu("MRU...");
-
-        MRUFileList.addChangeListener(e -> buildMRUMenu(mrulog4j, logUI));
-        buildMRUMenu(mrulog4j, logUI);
-
-        add(mrulog4j);
+        investigations = new AbstractAction("Open investigation…") {
+            public void actionPerformed(ActionEvent event) {
+                InvestigationPanel.browse(logUI, bookmarks);
+            }
+        };
+        add(investigations);
+        add("Save investigation…").addActionListener(e -> InvestigationPanel.save(logUI));
+        addSeparator();
+        var recent = new JMenu("Recently opened");
+        recentChanged = () -> buildMRUMenu(recent, logUI);
+        logUI.recentFiles().onChange(recentChanged);
+        buildMRUMenu(recent, logUI);
+        add(recent);
         if (!OSXIntegration.IS_OSX) {
             addSeparator();
             add(menuItemExit);
         }
     }
 
-    private void buildMRUMenu(final JMenu mrulog4j, final LogUI logui) {
-        mrulog4j.removeAll();
-        int counter = 1;
-        if (MRUFileList.log4jMRU().getMRUList().size() > 0) {
-            for (Object o : MRUFileList.log4jMRU().getMRUList()) {
-                final URL url = (URL) o;
-                // TODO work out the 'name', for local files it can't just be the full path
-                final String name = url.getProtocol().startsWith("file")
-                        ? url.getPath().substring(url.getPath().lastIndexOf('/') + 1)
-                        : url.getPath();
-                String title = (counter++) + " - " + url.toExternalForm();
-                JMenuItem menuItem = new JMenuItem(new AbstractAction(title) {
-
-                    public void actionPerformed(ActionEvent e) {
-                        //                        FileLoadAction.importURL(logui.handler,
-                        //                            new XMLDecoder(), name, url);
-                    }
-                });
-                mrulog4j.add(menuItem);
-            }
-        } else {
-            JMenuItem none = new JMenuItem("None as yet...");
-            none.setEnabled(false);
-            mrulog4j.add(none);
+    static void chooseFile(LogUI logUI, boolean follow, JFileChooser chooser) {
+        chooser.setDialogTitle(follow ? "Open and follow a text log" : "Open a text, XML or ZIP snapshot");
+        if (chooser.showOpenDialog(logUI) == JFileChooser.APPROVE_OPTION) {
+            logUI.openLogFile(chooser.getSelectedFile(), follow);
         }
+    }
+
+    private void openWithLayout(LogUI logUI) {
+        LayoutPreview panel = new LayoutPreview();
+        String[] actions = {"Open File…", "Follow File…", "Stream over SSH…", "Cancel"};
+        while (true) {
+            int choice = JOptionPane.showOptionDialog(
+                    logUI,
+                    panel,
+                    "Preview Java Layout",
+                    JOptionPane.DEFAULT_OPTION,
+                    JOptionPane.PLAIN_MESSAGE,
+                    null,
+                    actions,
+                    actions[3]);
+            if (choice < 0 || choice == 3) return;
+            JavaLayout layout = panel.approvedLayout();
+            if (!panel.hasApproval()) {
+                JOptionPane.showMessageDialog(logUI, "Preview a matching sample first.");
+                continue;
+            }
+            if (choice == 2) {
+                openSshDialog(logUI, layout);
+                return;
+            }
+            JFileChooser chooser = new JFileChooser();
+            if (chooser.showOpenDialog(logUI) != JFileChooser.APPROVE_OPTION) return;
+            try {
+                logUI.openLogFile(chooser.getSelectedFile(), choice == 1, layout);
+                return;
+            } catch (IllegalArgumentException invalid) {
+                JOptionPane.showMessageDialog(logUI, invalid.getMessage());
+            }
+        }
+    }
+
+    private void openSshDialog(LogUI logUI, JavaLayout layout) {
+        new SshSources(layout, bookmarks.hosts()).showDialog(logUI, bookmarks);
+    }
+
+    private void buildMRUMenu(JMenu menu, LogUI ui) {
+        menu.removeAll();
+        for (var entry : ui.recentFiles().entries()) {
+            var item = menu.add(entry.file().getPath());
+            item.addActionListener(e -> ui.openLogFile(entry.file(), entry.follow()));
+        }
+        menu.setEnabled(menu.getItemCount() > 0);
+    }
+
+    public JPopupMenu sourceMenu() {
+        var menu = new JPopupMenu();
+        menu.add(loadLog4JAction);
+        menu.add(snapshot);
+        menu.addSeparator();
+        menu.add(docker);
+        menu.add(ssh);
+        menu.addSeparator();
+        menu.add(investigations);
+        return menu;
     }
 
     public Action getLog4JFileOpenAction() {
         return loadLog4JAction;
     }
 
-    Action getUtilLoggingJFileOpenAction() {
-        return loadUtilLoggingAction;
+    public Action getReconnectAction() {
+        return reconnectAction;
+    }
+
+    public Action getStopAction() {
+        return stopAction;
     }
 
     public Action getFileSaveAction() {

@@ -1,0 +1,1 @@
+{"meta":{"at":"2024-01-01T00:00:00.123456789Z","severity":"error"},"category":"orders.Store","text":"save failed","worker":"worker","tags":{"trace.id":"abc"},"failure":{"name":"java.lang.IllegalStateException","message":"offline","cause":{"name":"java.io.IOException"}},"template":"file:///never-read"}

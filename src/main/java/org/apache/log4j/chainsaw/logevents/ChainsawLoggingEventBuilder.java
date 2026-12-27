@@ -26,13 +26,40 @@ import java.util.Map;
 public class ChainsawLoggingEventBuilder {
 
     // All fields are package-private so that ChainsawLoggingEvent can access
+    ChainsawLoggingEvent.TimeOrigin timeOrigin = ChainsawLoggingEvent.TimeOrigin.RECORDED;
     Instant m_timestamp;
     Level m_level;
     String m_message;
+    byte[] originalJson;
+
+    public ChainsawLoggingEventBuilder setOriginalText(String text) {
+        originalJson = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return this;
+    }
+
+    public ChainsawLoggingEventBuilder setOriginalJson(byte[] line) {
+        originalJson = line.clone();
+        return this;
+    }
+
+    int messageBodyOffset;
     String m_threadName;
     String m_logger;
     LocationInfo m_locationInfo;
     String m_ndc;
+    String contextOrigin = "MDC";
+    java.util.List<String> contextStack = java.util.List.of();
+
+    public ChainsawLoggingEventBuilder setContextOrigin(String origin) {
+        contextOrigin = origin;
+        return this;
+    }
+
+    public ChainsawLoggingEventBuilder setContextStack(java.util.List<String> stack) {
+        contextStack = java.util.List.copyOf(stack);
+        return this;
+    }
+
     Map<String, String> m_mdc;
 
     public ChainsawLoggingEventBuilder() {}
@@ -43,13 +70,18 @@ public class ChainsawLoggingEventBuilder {
      */
     public ChainsawLoggingEventBuilder copyFromEvent(final ChainsawLoggingEvent evt) {
         clear();
+        timeOrigin = evt.timeOrigin;
         m_timestamp = evt.m_timestamp;
         m_level = evt.m_level;
         m_message = evt.m_message;
+        originalJson = evt.originalJson;
+        messageBodyOffset = evt.messageBodyOffset;
         m_threadName = evt.m_threadName;
         m_logger = evt.m_logger;
         m_locationInfo = evt.m_locationInfo;
         m_ndc = evt.m_ndc;
+        contextOrigin = evt.contextOrigin;
+        contextStack = evt.contextStack;
         if (evt.m_mdc != null) {
             m_mdc = new HashMap<>(evt.m_mdc);
         }
@@ -57,16 +89,26 @@ public class ChainsawLoggingEventBuilder {
     }
 
     public void clear() {
+        timeOrigin = ChainsawLoggingEvent.TimeOrigin.RECORDED;
         m_timestamp = null;
         m_level = null;
         m_message = null;
+        originalJson = null;
+        messageBodyOffset = 0;
         m_logger = null;
         m_locationInfo = null;
         m_ndc = null;
+        contextOrigin = "MDC";
+        contextStack = java.util.List.of();
         m_mdc = null;
     }
 
     public ChainsawLoggingEventBuilder setTimestamp(Instant inTimestamp) {
+        return setTimestamp(inTimestamp, ChainsawLoggingEvent.TimeOrigin.RECORDED);
+    }
+
+    public ChainsawLoggingEventBuilder setTimestamp(Instant inTimestamp, ChainsawLoggingEvent.TimeOrigin origin) {
+        timeOrigin = origin;
         m_timestamp = inTimestamp;
         return this;
     }
@@ -82,7 +124,16 @@ public class ChainsawLoggingEventBuilder {
     }
 
     public ChainsawLoggingEventBuilder setMessage(String inMessage) {
+        return setMessage(inMessage, 0);
+    }
+
+    public ChainsawLoggingEventBuilder setMessage(String inMessage, int bodyOffset) {
+        if (bodyOffset < 0 || bodyOffset > (inMessage == null ? 0 : inMessage.length())) {
+            throw new IllegalArgumentException("Invalid message body offset");
+        }
+        originalJson = null;
         m_message = inMessage;
+        messageBodyOffset = bodyOffset;
         return this;
     }
 

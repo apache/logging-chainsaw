@@ -20,9 +20,11 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.awt.*;
 import java.io.*;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Hashtable;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Vector;
 import java.util.zip.ZipInputStream;
@@ -46,8 +48,7 @@ import org.xml.sax.InputSource;
  * Decodes Logging Events in XML formated into elements that are used by
  * Chainsaw.
  * <p>
- * This decoder can process a collection of log4j:event nodes ONLY
- * (no XML declaration nor eventSet node)
+ * Reads Log4j event fragments or a complete eventSet with an optional XML declaration.
  * <p>
  * NOTE:  Only a single LoggingEvent is returned from the decode method
  * even though the DTD supports multiple events nested in an eventSet.
@@ -68,7 +69,6 @@ public class XMLDecoder implements Decoder {
      * Document prolog.
      */
     private static final String BEGINPART = "<?xml version=\"1.0\" encoding=\"" + ENCODING + "\" ?>"
-            + "<!DOCTYPE log4j:eventSet SYSTEM \"http://localhost/log4j.dtd\">"
             + "<log4j:eventSet version=\"1.2\" "
             + "xmlns:log4j=\"http://jakarta.apache.org/log4j/\">";
     /**
@@ -153,16 +153,8 @@ public class XMLDecoder implements Decoder {
         Document document = null;
 
         try {
-            // we change the system ID to a valid URI so that Crimson won't
-            // complain. Indeed, "log4j.dtd" alone is not a valid URI which
-            // causes Crimson to barf. The Log4jEntityResolver only cares
-            // about the "log4j.dtd" ending.
-
-            /**
-             * resetting the length of the StringBuffer is dangerous, particularly
-             * on some JDK 1.4 impls, there's a known Bug that causes a memory leak
-             */
-            String buf = BEGINPART + data + ENDPART;
+            String body = data.replaceFirst("^\\uFEFF?\\s*<\\?xml\\s+[^?]*\\?>", "");
+            String buf = BEGINPART + body + ENDPART;
             InputSource inputSource = new InputSource(new StringReader(buf));
             document = docBuilder.parse(inputSource);
         } catch (Exception e) {
@@ -181,49 +173,49 @@ public class XMLDecoder implements Decoder {
      */
     @SuppressFBWarnings // TODO: loading files like this is dangerous - at least in web. see if we can do better
     public Vector<ChainsawLoggingEvent> decode(final URL url) throws IOException {
-        LineNumberReader reader;
-        boolean isZipFile = url.getPath().toLowerCase().endsWith(".zip");
-        InputStream inputStream;
-        if (isZipFile) {
-            inputStream = new ZipInputStream(url.openStream());
-            // move stream to next entry so we can read it
-            ((ZipInputStream) inputStream).getNextEntry();
-        } else {
-            inputStream = url.openStream();
+        try (InputStream raw = url.openStream();
+                InputStream input =
+                        owner == null ? raw : new ProgressMonitorInputStream(owner, "Loading " + url, raw)) {
+            if (url.getPath().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                try (ZipInputStream zip = new ZipInputStream(input)) {
+                    if (zip.getNextEntry() == null) {
+                        throw new IOException("The ZIP archive contains no entries.");
+                    }
+                    Vector<ChainsawLoggingEvent> events = readSnapshot(zip);
+                    if (zip.getNextEntry() != null) {
+                        throw new IOException("Select a ZIP archive containing one XML file.");
+                    }
+                    return events;
+                }
+            }
+            return readSnapshot(input);
         }
-        if (owner != null) {
-            reader = new LineNumberReader(new InputStreamReader(
-                    new ProgressMonitorInputStream(owner, "Loading " + url, inputStream), ENCODING));
-        } else {
-            reader = new LineNumberReader(new InputStreamReader(inputStream, ENCODING));
+    }
+
+    private Vector<ChainsawLoggingEvent> readSnapshot(InputStream input) throws IOException {
+        // Bound the expanded XML before constructing the DOM.
+        int limit = 16 * 1024 * 1024;
+        byte[] bytes = input.readNBytes(limit + 1);
+        if (bytes.length > limit) {
+            throw new IOException("The XML snapshot exceeds 16 MiB.");
         }
-
-        Vector<ChainsawLoggingEvent> v = new Vector<>();
-
-        String line;
-        Vector<ChainsawLoggingEvent> events;
+        String text = StandardCharsets.UTF_8
+                .newDecoder()
+                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .toString();
+        Document document = parse(text);
+        if (document == null) {
+            throw new IOException("Invalid Log4j XML.");
+        }
         try {
-            while ((line = reader.readLine()) != null) {
-                StringBuilder buffer = new StringBuilder(line);
-                for (int i = 0; i < 1000; i++) {
-                    buffer.append(reader.readLine()).append("\n");
-                }
-                events = decodeEvents(buffer.toString());
-                if (events != null) {
-                    v.addAll(events);
-                }
+            Vector<ChainsawLoggingEvent> events = decodeEvents(document);
+            if (events.isEmpty()) {
+                throw new IOException("No Log4j events found.");
             }
-        } finally {
-            partialEvent = null;
-            try {
-                if (reader != null) {
-                    reader.close();
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+            return events;
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            throw new IOException("Invalid Log4j event fields.", ex);
         }
-        return v;
     }
 
     /**
@@ -234,41 +226,24 @@ public class XMLDecoder implements Decoder {
      * @return Vector of LoggingEvents
      */
     public Vector<ChainsawLoggingEvent> decodeEvents(final String document) {
-        if (document != null) {
-            if (document.trim().isEmpty()) {
-                return null;
-            }
-            String newDoc;
-            String newPartialEvent = null;
-            // separate the string into the last portion ending with
-            // </log4j:event> (which will be processed) and the
-            // partial event which will be combined and
-            // processed in the next section
-
-            // if the document does not contain a record end,
-            // append it to the partial event string
-            if (document.lastIndexOf(RECORD_END) == -1) {
-                partialEvent = partialEvent + document;
-                return null;
-            }
-
-            if (document.lastIndexOf(RECORD_END) + RECORD_END.length() < document.length()) {
-                newDoc = document.substring(0, document.lastIndexOf(RECORD_END) + RECORD_END.length());
-                newPartialEvent = document.substring(document.lastIndexOf(RECORD_END) + RECORD_END.length());
-            } else {
-                newDoc = document;
-            }
-            if (partialEvent != null) {
-                newDoc = partialEvent + newDoc;
-            }
-            partialEvent = newPartialEvent;
-            Document doc = parse(newDoc);
-            if (doc == null) {
-                return null;
-            }
-            return decodeEvents(doc);
+        if (document == null || document.isEmpty()) {
+            return null;
         }
-        return null;
+        String input = partialEvent == null ? document : partialEvent + document;
+        partialEvent = null;
+        if (!input.stripTrailing().endsWith(ENDPART)) {
+            // A stream may split an event, including its closing tag, across reads.
+            int last = input.lastIndexOf(RECORD_END);
+            if (last < 0) {
+                partialEvent = input;
+                return null;
+            }
+            int end = last + RECORD_END.length();
+            partialEvent = end == input.length() ? null : input.substring(end);
+            input = input.substring(0, end);
+        }
+        Document doc = parse(input);
+        return doc == null ? null : decodeEvents(doc);
     }
 
     /**
@@ -302,6 +277,10 @@ public class XMLDecoder implements Decoder {
      * @return Vector of LoggingEvents
      */
     private Vector<ChainsawLoggingEvent> decodeEvents(final Document document) {
+        return decodeEventSet(document.getDocumentElement());
+    }
+
+    private Vector<ChainsawLoggingEvent> decodeEventSet(Node eventSet) {
         Vector<ChainsawLoggingEvent> events = new Vector<>();
 
         String logger;
@@ -310,23 +289,31 @@ public class XMLDecoder implements Decoder {
         String threadName;
         String message = null;
         String ndc = null;
-        String[] exception = null;
+        String exception = null;
         String className = null;
         String methodName = null;
         String fileName = null;
         String lineNumber = null;
         Hashtable properties = null;
 
-        NodeList nl = document.getElementsByTagName("log4j:eventSet");
-        Node eventSet = nl.item(0);
-
         NodeList eventList = eventSet.getChildNodes();
 
         for (int eventIndex = 0; eventIndex < eventList.getLength(); eventIndex++) {
             Node eventNode = eventList.item(eventIndex);
-            // ignore carriage returns in xml
+            if ("log4j:eventSet".equals(eventNode.getNodeName())
+                    && eventSet == eventSet.getOwnerDocument().getDocumentElement()) {
+                events.addAll(decodeEventSet(eventNode));
+                continue;
+            }
+            if (eventNode.getNodeType() == Node.TEXT_NODE
+                    && !eventNode.getNodeValue().isBlank()) {
+                throw new IllegalArgumentException("Unexpected text outside a log event.");
+            }
             if (eventNode.getNodeType() != Node.ELEMENT_NODE) {
                 continue;
+            }
+            if (!"log4j:event".equals(eventNode.getNodeName())) {
+                throw new IllegalArgumentException("Expected a Log4j event.");
             }
             logger = eventNode.getAttributes().getNamedItem("logger").getNodeValue();
             timeStamp = Long.parseLong(
@@ -338,9 +325,10 @@ public class XMLDecoder implements Decoder {
             int listLength = list.getLength();
 
             if (listLength == 0) {
-                continue;
+                throw new IllegalArgumentException("Empty Log4j event.");
             }
 
+            java.util.List<String> contextStack = new java.util.ArrayList<>();
             for (int y = 0; y < listLength; y++) {
                 String tagName = list.item(y).getNodeName();
 
@@ -348,6 +336,9 @@ public class XMLDecoder implements Decoder {
                     message = getCData(list.item(y));
                 }
 
+                if (tagName.equalsIgnoreCase("log4j:contextStackItem")) {
+                    contextStack.add(getCData(list.item(y)));
+                }
                 if (tagName.equalsIgnoreCase("log4j:NDC")) {
                     ndc = getCData(list.item(y));
                 }
@@ -376,7 +367,7 @@ public class XMLDecoder implements Decoder {
                 if (tagName.equalsIgnoreCase("log4j:throwable")) {
                     String exceptionString = getCData(list.item(y));
                     if (exceptionString != null && !exceptionString.trim().isEmpty()) {
-                        exception = new String[] {exceptionString.trim()};
+                        exception = exceptionString;
                     }
                 }
 
@@ -434,22 +425,39 @@ public class XMLDecoder implements Decoder {
             } else {
                 info = null;
             }
-            //            ThrowableInformation throwableInfo = null;
-            //            if (exception != null) {
-            //                throwableInfo = new ThrowableInformation(exception);
-            //            }
+            if (exception != null) {
+                message = message == null ? exception : message + "\n" + exception;
+            }
+            Instant timestamp = Instant.ofEpochMilli(timeStamp);
+            Node nanos = eventNode.getAttributes().getNamedItem("nanoOfMilli");
+            if (nanos != null) {
+                timestamp = timestamp.plusNanos(Integer.parseInt(nanos.getNodeValue()));
+            }
 
+            Node timeOrigin = eventNode.getAttributes().getNamedItem("chainsawTimeOrigin");
             builder.clear();
             builder.setLogger(logger)
-                    .setTimestamp(Instant.ofEpochMilli(timeStamp))
+                    .setTimestamp(
+                            timestamp,
+                            timeOrigin == null
+                                    ? ChainsawLoggingEvent.TimeOrigin.RECORDED
+                                    : ChainsawLoggingEvent.TimeOrigin.valueOf(timeOrigin.getNodeValue()))
                     .setLevelFromString(level)
                     .setMessage(message)
                     .setThreadName(threadName)
+                    .setContextStack(contextStack)
                     .setMDC(properties)
                     .setNDC(ndc)
                     .setLocationInfo(info);
 
-            events.add(builder.create());
+            Node origin = eventNode.getAttributes().getNamedItem("chainsawContextOrigin");
+            if (origin != null) builder.setContextOrigin(origin.getNodeValue());
+            ChainsawLoggingEvent event = builder.create();
+            Node source = eventNode.getAttributes().getNamedItem("chainsawSource");
+            if (source != null) {
+                event.setProperty("SOURCE", source.getNodeValue());
+            }
+            events.add(event);
 
             message = null;
             ndc = null;

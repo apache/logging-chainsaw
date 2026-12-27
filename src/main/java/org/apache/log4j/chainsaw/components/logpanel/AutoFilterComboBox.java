@@ -58,6 +58,17 @@ public class AutoFilterComboBox extends JComboBox {
         return vector;
     }
 
+    boolean remembers(String expression) {
+        return allEntries.contains(expression);
+    }
+
+    void forget(String expression) {
+        // An expression can be hidden by the other editor's current filter.
+        if (allEntries.remove(expression)) {
+            model.removeElement(expression);
+        }
+    }
+
     void refilter() {
         // only refilter if we're not bypassing filtering AND the text has changed since the last call to refilter
         String textToMatch = getEditor().getItem().toString();
@@ -76,7 +87,7 @@ public class AutoFilterComboBox extends JComboBox {
         }
         bypassFiltering = false;
         // TODO: on no-match, don't filter at all (show the popup?)
-        if (displayedEntries.size() > 0 && !textToMatch.isEmpty()) {
+        if (isShowing() && displayedEntries.size() > 0 && !textToMatch.isEmpty()) {
             showPopup();
         } else {
             hidePopup();

@@ -17,21 +17,14 @@
 package org.apache.log4j.chainsaw.components.logpanel;
 
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.util.ArrayList;
-import java.util.List;
 import javax.swing.*;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreeModel;
-import org.apache.commons.configuration2.AbstractConfiguration;
-import org.apache.commons.configuration2.event.ConfigurationEvent;
 import org.apache.log4j.chainsaw.AbstractPreferencePanel;
 import org.apache.log4j.chainsaw.BasicPrefPanel;
-import org.apache.log4j.chainsaw.CheckListCellRenderer;
 import org.apache.log4j.chainsaw.JTextComponentFormatter;
-import org.apache.log4j.chainsaw.ModifiableListModel;
+import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 
 /**
@@ -42,7 +35,6 @@ import org.apache.log4j.chainsaw.prefs.SettingsManager;
 public class LogPanelPreferencePanel extends AbstractPreferencePanel {
     // ~ Instance fields =========================================================
 
-    private final ModifiableListModel columnListModel = new ModifiableListModel();
     private final LogPanelPreferenceModel logPanelPreferenceModel;
     private SettingsManager settingsManager;
     private final String tabIdentifier;
@@ -96,73 +88,31 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
         // ~ Methods ===============================================================
 
         private void initComponents() {
-            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-
-            Box columnBox = new Box(BoxLayout.Y_AXIS);
-
-            //		columnBox.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), "Displayed
-            // Columns"));
-            final JList columnList = new JList();
-            columnList.setVisibleRowCount(17);
-
-            AbstractConfiguration readOnlyCombinedConfig =
-                    settingsManager.getCombinedSettingsForRecevierTab(tabIdentifier);
-
-            //            String[] columnsOrder = readOnlyCombinedConfig.getStringArray( "table.columns.order" );
-            //
-            //            for (Object o : preferenceModel.getColumns()) {
-            //                TableColumn col = (TableColumn) o;
-            //                Enumeration enumeration = columnListModel.elements();
-            //                boolean found = false;
-            //                while (enumeration.hasMoreElements()) {
-            //                    TableColumn thisCol = (TableColumn) enumeration.nextElement();
-            //                    if (thisCol.getHeaderValue().equals(col.getHeaderValue())) {
-            //                        found = true;
-            //                    }
-            //                }
-            //                if (!found) {
-            //                    columnListModel.addElement(col);
-            //                }
-            //            }
-
-            columnList.setModel(columnListModel);
-
-            CheckListCellRenderer cellRenderer = new CheckListCellRenderer() {
-                protected boolean isSelected(Object value) {
-                    return true;
-                    //                    return
-                    // LogPanelPreferencePanel.this.preferenceModel.isColumnVisible((TableColumn)
-                    //                        value);
-                }
-            };
-
-            columnList.addMouseListener(new MouseAdapter() {
-                public void mouseClicked(MouseEvent e) {
-                    int i = columnList.locationToIndex(e.getPoint());
-
-                    if (i >= 0) {
-                        Object column = columnListModel.get(i);
-                        //                        preferenceModel.toggleColumn(((TableColumn) column));
-                    }
-                }
-            });
-            JButton setAsDefaultsButton = new JButton("Use selected columns as default visible columns");
-            setAsDefaultsButton.addActionListener(actionEvent -> {
-                List selectedColumns = new ArrayList();
-                for (int i = 0; i < columnListModel.getSize(); i++) {
-                    //                    if (preferenceModel.isColumnVisible((TableColumn) columnListModel.get(i))) {
-                    //                        selectedColumns.add(((TableColumn)
-                    // columnListModel.get(i)).getHeaderValue());
-                    //                    }
-                }
-                //                appPreferenceModel.setDefaultColumnNames(selectedColumns);
-            });
-            columnList.setCellRenderer(cellRenderer);
-            columnBox.add(new JScrollPane(columnList));
-            columnBox.add(Box.createVerticalStrut(5));
-            columnBox.add(setAsDefaultsButton);
-            add(columnBox);
-            add(Box.createVerticalGlue());
+            setLayout(new BorderLayout(8, 8));
+            var choices = new JPanel(new GridLayout(0, 2, 12, 6));
+            for (String name : LogPanelPreferenceModel.COLUMN_ORDER) {
+                if (name.equals("MESSAGE")) continue;
+                String title =
+                        switch (name) {
+                            case "TIMESTAMP" -> "Time";
+                            case "ID" -> "ID";
+                            default -> name.charAt(0) + name.substring(1).toLowerCase(java.util.Locale.ROOT);
+                        };
+                var label = new JLabel(title);
+                var mode = new JComboBox<>(LogPanelPreferenceModel.ColumnMode.values());
+                label.setLabelFor(mode);
+                mode.getAccessibleContext().setAccessibleName(title);
+                mode.setSelectedItem(logPanelPreferenceModel.columnMode(name));
+                mode.addActionListener(e -> logPanelPreferenceModel.setColumnMode(
+                        name, (LogPanelPreferenceModel.ColumnMode) mode.getSelectedItem()));
+                choices.add(label);
+                choices.add(mode);
+            }
+            add(choices, BorderLayout.NORTH);
+            add(
+                    new JLabel("<html>Auto shows columns as data arrives. Message stays visible.<br>"
+                            + "Source and Service need data from the log.</html>"),
+                    BorderLayout.SOUTH);
         }
     }
 
@@ -194,8 +144,6 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
 
         private void initComponents() {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-
-            AbstractConfiguration config = settingsManager.getCombinedSettingsForRecevierTab(tabIdentifier);
 
             JPanel dateFormatPanel = new JPanel();
             dateFormatPanel.setLayout(new BoxLayout(dateFormatPanel, BoxLayout.Y_AXIS));
@@ -431,7 +379,7 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
          * DOCUMENT ME!
          */
         private void initPanelComponents() {
-            AbstractConfiguration updatableTabConfig = settingsManager.getSettingsForReceiverTab(tabIdentifier);
+            Settings updatableTabConfig = settingsManager.getTabSettings(tabIdentifier);
 
             JTextComponentFormatter.applySystemFontAndSize(clearTableExpression);
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
@@ -471,7 +419,7 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
          * DOCUMENT ME!
          */
         private void setupListeners() {
-            AbstractConfiguration tabConfig = settingsManager.getSettingsForReceiverTab(tabIdentifier);
+            Settings tabConfig = settingsManager.getTabSettings(tabIdentifier);
 
             wrapMessage.addActionListener(e -> logPanelPreferenceModel.setWrapMessage(wrapMessage.isSelected()));
 
@@ -481,21 +429,21 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
             highlightSearchMatchText.addActionListener(
                     e -> logPanelPreferenceModel.setHighlightSearchMatchText(highlightSearchMatchText.isSelected()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.WRAP_MSG)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 wrapMessage.setSelected(value);
             });
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.SEARCH_RESULTS_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 searchResultsVisible.setSelected(value);
             });
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.HIGHLIGHT_SEARCH_MATCH_TEXT)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 highlightSearchMatchText.setSelected(value);
             });
 
@@ -508,24 +456,24 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
                     .addActionListener(e -> logPanelPreferenceModel.setClearTableExpression(
                             clearTableExpression.getText().trim()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.TOOL_TIPS_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 toolTips.setSelected(value);
             });
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.THUMBNAIL_BAR_TOOL_TIPS_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 thumbnailBarToolTips.setSelected(value);
             });
 
             detailPanelVisible.addActionListener(
                     e -> logPanelPreferenceModel.setDetailPaneVisible(detailPanelVisible.isSelected()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.DETAIL_PANE_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 detailPanelVisible.setSelected(value);
             });
 
@@ -535,51 +483,29 @@ public class LogPanelPreferencePanel extends AbstractPreferencePanel {
             showMillisDeltaAsGap.addActionListener(
                     e -> logPanelPreferenceModel.setShowMillisDeltaAsGap(showMillisDeltaAsGap.isSelected()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.SHOW_MILLIS_DELTA_AS_GAP)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 showMillisDeltaAsGap.setSelected(value);
             });
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.SCROLL_TO_BOTTOM)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 scrollToBottom.setSelected(value);
             });
 
             loggerTreePanel.addActionListener(
                     e -> logPanelPreferenceModel.setLogTreePanelVisible(loggerTreePanel.isSelected()));
 
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.LOG_TREE_PANEL_VISIBLE)) return;
-                boolean value = (Boolean) evt.getPropertyValue();
+                boolean value = (Boolean) evt.getNewValue();
                 loggerTreePanel.setSelected(value);
             });
 
-            //            preferenceModel.addPropertyChangeListener("columns", evt -> {
-            //                List cols = (List) evt.getNewValue();
-            //                for (Object col1 : cols) {
-            //                    TableColumn col = (TableColumn) col1;
-            //                    Enumeration enumeration = columnListModel.elements();
-            //                    boolean found = false;
-            //                    while (enumeration.hasMoreElements()) {
-            //                        TableColumn thisCol = (TableColumn) enumeration.nextElement();
-            //                        if (thisCol.getHeaderValue().equals(col.getHeaderValue())) {
-            //                            found = true;
-            //                        }
-            //                    }
-            //                    if (!found) {
-            //                        columnListModel.addElement(col);
-            //                        columnListModel.fireContentsChanged();
-            //                    }
-            //                }
-            //            });
-            //
-            //            preferenceModel.addPropertyChangeListener(
-            //                "visibleColumns", evt -> columnListModel.fireContentsChanged());
-
-            tabConfig.addEventListener(ConfigurationEvent.SET_PROPERTY, evt -> {
+            tabConfig.addEventListener(evt -> {
                 if (!evt.getPropertyName().equals(LogPanelPreferenceModel.CLEAR_TABLE_EXPRESSION)) return;
-                clearTableExpression.setText(evt.getPropertyValue().toString());
+                clearTableExpression.setText(evt.getNewValue().toString());
             });
         }
     }

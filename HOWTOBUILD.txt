@@ -13,72 +13,62 @@
  See the License for the specific language governing permissions and
  limitations under the License.
 
-HOWTOBUILD.txt
-==============
+Build and run Apache Chainsaw
+=============================
 
-For General Users & log4j developers
-=====================================
-Firstly, you'll need maven 2.0.9+ to build Chainsaw:
+Use JDK 21, Maven and a graphical desktop. Run commands from the repository
+root so that Maven reads .mvn/jvm.config. The first build needs access to
+Maven dependencies.
 
-http://maven.apache.org
+    mvn -version
 
+Check that Maven reports Java 21. If it uses another version, set JAVA_HOME
+to the JDK 21 directory and check again.
 
-* cd to Chainsaw project checkout directory
+Run from source
+---------------
 
-	mvn site:site
-	mvn install -P packaging
+On macOS or Linux, run the launcher from a terminal.
 
-This will automatically build and assemble the Chainsaw distribution which includes a .sh & .bat shell script to run Chainsaw.  You can then run Chainsaw as follows:
+    ./start.sh
 
-[*nix]
-sh target/appassembler/bin/chainsaw
+The launcher compiles the application when needed and opens the source picker in a new tab.
+If you switch branches or remove source files, run mvn clean before restarting.
 
-[Windows]
-target/appassembler/bin/chainsaw.bat
+On Windows, use the batch file described below or run from an IDE.
+To use an IDE, import pom.xml as a Maven project, select JDK 21 and run
+org.apache.log4j.chainsaw.ChainsawStarter with the project classpath.
 
-[OSX]
-You can use the *nix steps above, or go one extra step for a nicer OSX experience
+Verify the build
+----------------
 
-mvn package appbundle:bundle
+    mvn clean verify
 
-This will create an OSX distribution, look inside the target folder for the packaged OSX application and .dmg distribution.  You can drag the application to your /Applications folder, or just double click it from the target folder.
+This runs the tests and build checks. The Swing tests need a desktop session.
+On macOS the package phase also creates Apache Chainsaw.app and a disk image
+in target. The source launcher does not require either file.
 
-For log4j developers
-====================
+Optional launcher scripts and archives
+--------------------------------------
 
-Creating a Webstart distribution
-================================
+After verification, run this command in a POSIX shell or Windows Command Prompt.
 
-To create the Webstart distribution requires:
-	* a keystore configured with a valid code signing key
-		I've always found this link useful:
-			http://www.dallaway.com/acad/webstart/
-			
-	* A maven profile that defines the parameters for code signing (otherwise passwords and stuff need to be embedded in the pom.xml)
-	 	Edit your ${user.home}/.m2/settings.xml file, such that it has something like:
+    mvn clean site:site -Dmaven.site.skip=false -DgenerateReports=false package -Ppackaging -DskipTests
 
-		<settings>
-		....
-		<profiles>
-		....
-		  <profile>
-		 	<id>chainsaw-signing</id>
-		    <properties>
-		      <chainsaw.webstart.keystore>/somepath/keystore</chainsaw.webstart.keystore>
-		      <chainsaw.webstart.keypass>somesupersecurepassword</chainsaw.webstart.keypass>
-		      <chainsaw.webstart.storepass>someothersupersecurepassword</chainsaw.webstart.storepass>
-		      <chainsaw.webstart.alias>aliasofcertificateinkeystore</chainsaw.webstart.alias>
-		    </properties>
-		  </profile>
-		...
-		</profiles>
-		....
-		</settings>
-		
-	Then create the webstart package:
-	
-	mvn -Pchainsaw-signing install webstart:jnlp
-	
-	Inside the target folder will contain a .zip file containing the webstart distribution, including the generated .jnlp file.  
-	
-	
+The binary assembly requires target/site. The command enables site generation
+without reports and creates the packages in the same build. It skips tests.
+Do not run clean between site generation and packaging.
+
+On macOS or Linux, run the generated shell script.
+
+    ./target/appassembler/bin/chainsaw
+
+On Windows, run the generated batch file in Command Prompt.
+
+    target\appassembler\bin\chainsaw.bat
+
+To run outside the checkout, extract the archive ending in -standalone.zip
+or -standalone.tar.gz from target. Keep the bin and repo directories together.
+From the extracted directory, run ./bin/chainsaw or bin\chainsaw.bat.
+The archive includes the application and its libraries. Install Java 21
+on the destination machine.

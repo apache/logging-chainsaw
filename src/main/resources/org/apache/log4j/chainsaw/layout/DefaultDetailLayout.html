@@ -15,12 +15,9 @@
  limitations under the License.
 
 -->
-<html><body><table cellspacing=3 cellpadding=0>
-<TR><TD><B>Level</B></TD><TD>${level}</td></tr>
-<TR><TD><B>Logger</B><TD>${logger}</td></tr>
-<TR><TD><B>Time</B><TD>${time} (ms delta: ${millisdelta})</td></tr>
-<TR><TD><B>Thread</B><TD>${thread}</td></tr>
-<TR><TD><B>Message</B><TD>${message}</td></tr>
-<TR><TD><B>Marker</B><TD>${marker}</td></tr>
-<TR><TD><B>Throwable</B><TD><pre>${throwable}</pre></td></tr>
-</table></body></html>
+<html><body style="margin: 12px 16px">
+<div><b class="${severityStyle}">${service}${level}</b> &nbsp; <span class="muted">${time}</span></div>
+${summaryMessage}
+${origin}
+${cause}
+</body></html>

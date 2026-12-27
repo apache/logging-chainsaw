@@ -1,0 +1,8 @@
+2026-12-15T14:32:02.456+01:00 ERROR 1245 --- [orders] [http-1] com.example.Payment : Payment failed
+java.lang.IllegalStateException: payment rejected
+	at com.example.Payment.run(Payment.java:42)
+	Suppressed: java.io.IOException: cleanup
+		at com.example.Connection.close(Connection.java:9)
+Caused by: java.net.SocketTimeoutException: timeout
+	... 2 more
+2026-12-15T14:32:03.123Z  INFO 1245 --- [orders] [main] com.example.Payment : Retrying

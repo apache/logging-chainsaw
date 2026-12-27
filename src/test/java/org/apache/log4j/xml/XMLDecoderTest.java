@@ -25,13 +25,11 @@ import java.net.URL;
 import java.nio.CharBuffer;
 import java.util.Vector;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
-import org.junit.Ignore;
 import org.junit.Test;
 
 /**
  * Tests for XMLDecoder.
  */
-@Ignore
 public class XMLDecoderTest {
 
     public String getStringFromResource(final String resourceName, final int maxSize) throws Exception {

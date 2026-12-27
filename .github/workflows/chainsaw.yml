@@ -30,17 +30,14 @@ jobs:
     steps:
 
       - name: Checkout repository
-        uses: actions/checkout@v2
+        uses: actions/checkout@v6
 
-      # JDK 11 is needed for the build.
-      # Search `maven-toolchains-plugin` usages for details.
-      - name: Setup JDK 11
-        uses: actions/setup-java@v2.4.0
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
           java-package: jdk
-          architecture: x64
           cache: maven
 
       - name: Inspect environment (Linux)

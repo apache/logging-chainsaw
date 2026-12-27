@@ -1,0 +1,13 @@
+java.lang.IllegalStateException: order <failed>
+	at shop.orders.Checkout.submit(Checkout.java:42)
+	at shop.orders2.Proxy.call(Proxy.java:7)
+	Suppressed: java.io.IOException: cleanup
+		at shop.orders.Resource.close(Resource.java:9)
+	Caused by: java.io.IOException: cleanup socket
+		... 1 more
+Caused by: java.util.concurrent.ExecutionException: retry
+	at java.base/java.util.concurrent.FutureTask.get(FutureTask.java:190)
+	... 2 more
+Caused by: java.net.SocketTimeoutException: read timed out
+	at payments@1.2/shop.orders.Payment$Client.read(Payment.java:31)
+	... 3 more

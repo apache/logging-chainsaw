@@ -17,9 +17,9 @@
 package org.apache.log4j.chainsaw;
 
 import java.util.AbstractList;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * CyclicBuffer implementation that is Object generic, and implements the List interface.
@@ -65,28 +65,25 @@ public class CyclicBufferList extends AbstractList implements List {
      *                                   &lt; 0 || index &gt;= size())</tt>.
      */
     public Object remove(int index) {
-        Object oldValue = ea[index];
-
-        List list = new ArrayList(Arrays.asList(ea));
-        list.remove(index);
-        ea = list.toArray(ea);
-        numElems = ea.length;
-
+        Objects.checkIndex(index, numElems);
+        if (index == 0) {
+            return get();
+        }
+        Object removed = get(index);
+        for (int i = index; i < numElems - 1; i++) {
+            set(i, get(i + 1));
+        }
+        last = last == 0 ? maxSize - 1 : last - 1;
+        ea[last] = null;
         numElems--;
-        if (--last <= 0) {
-            last = numElems;
-        }
-
-        if (first == maxSize) {
-            first = 0;
-        }
-        return oldValue;
+        return removed;
     }
 
     public Object set(int index, Object element) {
-        Object previous = ea[index];
-        ea[index] = element;
-
+        Objects.checkIndex(index, numElems);
+        int slot = (first + index) % maxSize;
+        Object previous = ea[slot];
+        ea[slot] = element;
         return previous;
     }
 
@@ -124,10 +121,6 @@ public class CyclicBufferList extends AbstractList implements List {
 
     public int getMaxSize() {
         return maxSize;
-    }
-
-    public int getLast() {
-        return last;
     }
 
     /**
@@ -202,7 +195,11 @@ public class CyclicBufferList extends AbstractList implements List {
      * @see java.util.Collection#clear()
      */
     public void clear() {
-        ea = new Object[maxSize];
+        if (ea == null) {
+            ea = new Object[maxSize];
+        } else {
+            Arrays.fill(ea, null);
+        }
         first = 0;
         last = 0;
         numElems = 0;
