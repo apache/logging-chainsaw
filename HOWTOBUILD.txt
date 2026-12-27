@@ -17,8 +17,8 @@ Build and run Apache Chainsaw
 =============================
 
 Use JDK 21, Maven and a graphical desktop. Run commands from the repository
-root so that Maven reads .mvn/jvm.config. The first build needs access to
-Maven dependencies.
+root or the extracted source directory so that Maven reads .mvn/jvm.config.
+The first build needs access to Maven dependencies.
 
     mvn -version
 
@@ -32,6 +32,7 @@ On macOS or Linux, run the launcher from a terminal.
 
     ./start.sh
 
+If your ZIP tool removes execute permissions, run sh start.sh.
 The launcher compiles the application when needed and opens the source picker in a new tab.
 If you switch branches or remove source files, run mvn clean before restarting.
 
@@ -48,27 +49,41 @@ This runs the tests and build checks. The Swing tests need a desktop session.
 On macOS the package phase also creates Apache Chainsaw.app and a disk image
 in target. The source launcher does not require either file.
 
-Optional launcher scripts and archives
+Build the source and portable archives
 --------------------------------------
 
-After verification, run this command in a POSIX shell or Windows Command Prompt.
+From a clean source tree, run this command with JDK 21.
 
-    mvn clean site:site -Dmaven.site.skip=false -DgenerateReports=false package -Ppackaging -DskipTests
+    mvn clean verify -Ppackaging
 
-The binary assembly requires target/site. The command enables site generation
-without reports and creates the packages in the same build. It skips tests.
-Do not run clean between site generation and packaging.
+The build creates archives in target. It does not require the project website.
+On macOS or Linux, check the archives with sh, unzip and tar.
 
-On macOS or Linux, run the generated shell script.
+    sh src/test/packaging.sh --rebuild
 
-    ./target/appassembler/bin/chainsaw
+This check extracts the archives in a temporary directory. It rebuilds the
+portable packages from the source ZIP and compares the JAR, source ZIP and
+both standalone archives byte for byte. Omit --rebuild to check only the
+archive contents and launcher permissions.
 
-On Windows, run the generated batch file in Command Prompt.
+Extract the ZIP ending in -src.zip into an empty directory. Open the
+versioned directory and run mvn clean verify -Ppackaging to rebuild the
+application and archives. The -sources.jar contains Java sources for IDEs.
+Use the source ZIP for a complete build.
 
-    target\appassembler\bin\chainsaw.bat
+Run the portable application
+----------------------------
 
-To run outside the checkout, extract the archive ending in -standalone.zip
-or -standalone.tar.gz from target. Keep the bin and repo directories together.
-From the extracted directory, run ./bin/chainsaw or bin\chainsaw.bat.
-The archive includes the application and its libraries. Install Java 21
-on the destination machine.
+Install Java 21 and set JAVA_HOME to its installation directory.
+Extract the archive ending in -standalone.zip or -standalone.tar.gz.
+Keep bin and repo together. The archive includes the runtime libraries.
+You do not need Maven to run the portable application.
+
+Open the extracted directory. On macOS or Linux, run this command.
+
+    ./bin/chainsaw
+
+If the archive tool removes execute permissions, run sh bin/chainsaw.
+On Windows, run this command in Command Prompt.
+
+    bin\chainsaw.bat
