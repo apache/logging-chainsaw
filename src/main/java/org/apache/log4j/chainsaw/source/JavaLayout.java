@@ -173,7 +173,7 @@ public final class JavaLayout {
 
     /** Use the same structured reader as automatic detection for a single JSON record. */
     public static String previewJson(String line) {
-        return previewJson(line, null);
+        return previewJson(ContainerLog.previewLine(line), null);
     }
 
     private static String previewJson(String line, JavaLayout layout) {
@@ -188,7 +188,8 @@ public final class JavaLayout {
     }
 
     /** Return the fields of a matched header, or null for a raw line. */
-    public String preview(String line) {
+    public String preview(String raw) {
+        String line = ContainerLog.previewLine(raw);
         if (paths != null) return previewJson(line, this);
         TextLogParser.Header header = match(line, null, new TextLogParser.StreamDate());
         if (header == null) return null;

@@ -20,13 +20,14 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEventBuilder;
 import org.apache.log4j.chainsaw.logevents.Level;
 
 final class ContainerLog {
     private static final Pattern COLOR = Pattern.compile("\033\\[[0-9;:]*+m");
-    static final Pattern COMPOSE = Pattern.compile("([A-Za-z0-9][A-Za-z0-9_.-]*+) +\\|(?: |$)");
+    private static final Pattern COMPOSE = Pattern.compile("([A-Za-z0-9][A-Za-z0-9_.-]*+) +\\|(?: |$)");
     private static final Pattern FIELD =
             Pattern.compile("([\\w.:-]++)=(\"(?:[^\"\\\\]++|\\\\.)*+\"|[^\\s\"]*+)(?:\\s++|$)");
 
@@ -34,6 +35,18 @@ final class ContainerLog {
 
     static String stripColor(String line) {
         return line.indexOf('\033') < 0 ? line : COLOR.matcher(line).replaceAll("");
+    }
+
+    static Matcher composePrefix(String line) {
+        if (line.indexOf('|') <= 0) return null;
+        var prefix = COMPOSE.matcher(line);
+        return prefix.lookingAt() ? prefix : null;
+    }
+
+    static String previewLine(String raw) {
+        String line = stripColor(raw);
+        var prefix = composePrefix(line);
+        return prefix == null ? line : line.substring(prefix.end());
     }
 
     // Require a complete record with both a message and a recognised severity.

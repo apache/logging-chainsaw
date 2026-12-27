@@ -40,6 +40,7 @@ final class TextLogParser {
     private static final Pattern TIME = Pattern.compile(
             "((?:\\d{4}-\\d\\d-\\d\\d[T ])?\\d\\d:\\d\\d:\\d\\d(?:[.,]\\d{1,9})?(?:Z|[+-]\\d\\d:\\d\\d)?)\\s++");
     private static final Pattern THREAD_FIRST = Pattern.compile(THREAD + "\\s++" + LEVEL + "\\s++" + LOGGER);
+    private static final Pattern LOGGER_FIRST = Pattern.compile(LEVEL + "\\s++\\[([\\w.$-]++)\\]-\\{([^}]++)}-");
     private static final String BOOT_PREFIX = LEVEL + "\\s++\\d++\\s++---\\s++";
     private static final String THREAD_LOGGER = THREAD + "\\s++" + LOGGER;
     private static final List<Pattern> LEVEL_FIRST = List.of(
@@ -105,14 +106,9 @@ final class TextLogParser {
 
     private void accept(String raw, List<ChainsawLoggingEvent> output, Instant recorded) {
         String line = ContainerLog.stripColor(raw);
-        String service = null;
-        if (line.indexOf('|') > 0) {
-            var prefix = ContainerLog.COMPOSE.matcher(line);
-            if (prefix.lookingAt()) {
-                service = prefix.group(1);
-                line = line.substring(prefix.end());
-            }
-        }
+        var prefix = ContainerLog.composePrefix(line);
+        String service = prefix == null ? null : prefix.group(1);
+        if (prefix != null) line = line.substring(prefix.end());
         if (!java.util.Objects.equals(service, pendingService)) finish(output);
         journalCursor = null;
         if (julHeader != null) {
@@ -413,6 +409,8 @@ final class TextLogParser {
         }
         Matcher fields = THREAD_FIRST.matcher(line).region(time.end(), line.length());
         boolean threadFirst = fields.lookingAt();
+        int threadGroup = threadFirst ? 1 : 2;
+        int loggerGroup = 3;
         if (!threadFirst) {
             boolean found = false;
             for (Pattern layout : LEVEL_FIRST) {
@@ -423,7 +421,10 @@ final class TextLogParser {
                 }
             }
             if (!found) {
-                return null;
+                fields = LOGGER_FIRST.matcher(line).region(time.end(), line.length());
+                if (!fields.lookingAt()) return null;
+                threadGroup = 3;
+                loggerGroup = 2;
             }
         }
         try {
@@ -436,8 +437,8 @@ final class TextLogParser {
                                     useDocker ? recorded : timestamp(value),
                                     useDocker ? TimeOrigin.RECORDED : timeOrigin(value))
                             .setLevelFromString(fields.group(threadFirst ? 2 : 1))
-                            .setThreadName(fields.group(threadFirst ? 1 : 2).trim())
-                            .setLogger(fields.group(3)),
+                            .setThreadName(fields.group(threadGroup).trim())
+                            .setLogger(fields.group(loggerGroup)),
                     fields.end());
         } catch (DateTimeParseException invalidTime) {
             return null;
