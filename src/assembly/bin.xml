@@ -36,6 +36,9 @@
 				<include>pom.xml</include>
 				<include>src/**</include>
 			</includes>
+			<excludes>
+				<exclude>src/site/**</exclude>
+			</excludes>
 		</fileSet>
 		<fileSet>
 			<directory>target</directory>
