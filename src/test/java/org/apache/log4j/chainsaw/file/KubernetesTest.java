@@ -178,6 +178,9 @@ public class KubernetesTest {
     @Test
     public void followsReplacementByLabelWithoutReplayingExistingReaders() throws Exception {
         var selection = new Kubernetes.ByLabel("dev east@team", "shop", "app=checkout", "web");
+        var library = new BookmarkLibrary(home.getRoot().toPath());
+        library.addKubernetes("Checkout", selection);
+        assertEquals(selection, library.entries().getFirst().kubernetes);
         var source = new Kubernetes(this::cli, 200).stream(selection, s -> {});
         var events = new LinkedBlockingQueue<ChainsawLoggingEvent>();
         source.addChainsawEventBatchListener(events::addAll);

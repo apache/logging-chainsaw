@@ -43,7 +43,7 @@ final class BookmarkLibrary {
         String target = "";
         JournalBookmark journal;
         DockerBookmark docker;
-        Kubernetes.Target kubernetes;
+        Kubernetes.Selection kubernetes;
 
         boolean available() {
             return file != null || journal != null || docker != null || kubernetes != null;
@@ -75,11 +75,26 @@ final class BookmarkLibrary {
                 target = journal.host + " · "
                         + (journal.path != null ? journal.path : (journal.user ? "User · " : "") + journal.units);
             } else if (directory.equals("kubernetes")) {
-                kubernetes = new Kubernetes.Target(
-                        fields.getProperty("context"),
-                        fields.getProperty("namespace"),
-                        fields.getProperty("pod"),
-                        fields.getProperty("container"));
+                var context = fields.getProperty("context");
+                var namespace = fields.getProperty("namespace");
+                if (fields.containsKey("selector")) {
+                    kubernetes = new Kubernetes.ByLabel(
+                            context, namespace, fields.getProperty("selector"), fields.getProperty("container"));
+                } else if (fields.containsKey("count")) {
+                    int count = Integer.parseInt(fields.getProperty("count"));
+                    if (count < 2 || count > Kubernetes.LIMIT)
+                        throw new IllegalArgumentException("Invalid container count.");
+                    var targets = new ArrayList<Kubernetes.Target>();
+                    for (int i = 0; i < count; i++)
+                        targets.add(new Kubernetes.Target(
+                                context,
+                                namespace,
+                                fields.getProperty("pod." + i),
+                                fields.getProperty("container." + i)));
+                    kubernetes = new Kubernetes.Group(targets);
+                } else
+                    kubernetes = new Kubernetes.Target(
+                            context, namespace, fields.getProperty("pod"), fields.getProperty("container"));
                 type = "Kubernetes";
                 target = kubernetes.label();
                 follow = true;
@@ -129,14 +144,28 @@ final class BookmarkLibrary {
         return fields;
     }
 
-    void addKubernetes(String name, Kubernetes.Target target) throws IOException {
+    void addKubernetes(String name, Kubernetes.Selection selection) throws IOException {
         JournalBookmark.validateName(name);
         var directory = Files.createDirectories(root.resolve("kubernetes"));
         var fields = new Properties();
-        fields.setProperty("context", target.context());
-        fields.setProperty("namespace", target.namespace());
-        fields.setProperty("pod", target.pod());
-        fields.setProperty("container", target.container());
+        if (selection instanceof Kubernetes.ByLabel label) {
+            fields.setProperty("context", label.context());
+            fields.setProperty("namespace", label.namespace());
+            fields.setProperty("selector", label.selector());
+            fields.setProperty("container", label.container());
+        } else {
+            var targets = selection instanceof Kubernetes.Group group
+                    ? group.targets()
+                    : List.of((Kubernetes.Target) selection);
+            fields.setProperty("context", targets.getFirst().context());
+            fields.setProperty("namespace", targets.getFirst().namespace());
+            if (targets.size() > 1) fields.setProperty("count", String.valueOf(targets.size()));
+            for (int i = 0; i < targets.size(); i++) {
+                String suffix = targets.size() == 1 ? "" : "." + i;
+                fields.setProperty("pod" + suffix, targets.get(i).pod());
+                fields.setProperty("container" + suffix, targets.get(i).container());
+            }
+        }
         try (var out = Files.newOutputStream(directory.resolve(name + ".properties"), StandardOpenOption.CREATE_NEW)) {
             fields.store(out, "Chainsaw Kubernetes");
         }

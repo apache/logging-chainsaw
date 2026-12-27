@@ -79,7 +79,7 @@ public final class JournalBookmarksMenu extends JMenu {
         dialog.setVisible(true);
     }
 
-    LogPanel connectKubernetes(Kubernetes.Target target, String name) {
+    LogPanel connectKubernetes(Kubernetes.Selection target, String name) {
         var source = kube.stream(target, ui::streamStatus);
         source.setBookmarkName(name);
         return ui.openRemoteLog(source);
