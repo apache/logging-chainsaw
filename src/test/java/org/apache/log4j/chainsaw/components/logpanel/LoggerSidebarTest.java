@@ -77,6 +77,21 @@ public class LoggerSidebarTest {
     }
 
     @Test
+    public void previewIsAvailableOnLiveTextSourcesOnly() throws Exception {
+        var path = home.newFile("follow.log").toPath();
+        var follow = new TextLogSource(path, true, ignored -> {});
+        var ssh = TextLogSource.ssh("example.test", "tail -F app.log", ignored -> {});
+        var journal = TextLogSource.journal("example.test", "journalctl -f -o json", null, ignored -> {});
+        SwingUtilities.invokeAndWait(() -> {
+            for (var source : List.of(follow, ssh, journal)) {
+                var bar = new SourceBar();
+                bar.showSource(source);
+                assertEquals(source != journal, find(bar, JButton.class, "Preview layout…") != null);
+            }
+        });
+    }
+
+    @Test
     public void abbreviatedLoggersShowClassFirstAndKeepTheirIdentity() throws Exception {
         String logger = "d.g.t.w.modules.PageRedirectorAction";
         SwingUtilities.invokeAndWait(() -> panel.receiveChainsawEventBatch(
