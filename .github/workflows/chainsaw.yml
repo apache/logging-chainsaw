@@ -57,7 +57,8 @@ jobs:
         shell: bash
         run: |
           mvn site:site
-          mvn install
+          mvn clean install -Ppackaging
+          sh src/test/packaging.sh --rebuild
 
 #      - name: archive dmg
 #        timeout-minutes: 60
