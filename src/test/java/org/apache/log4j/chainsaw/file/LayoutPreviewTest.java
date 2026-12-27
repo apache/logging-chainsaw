@@ -24,6 +24,43 @@ import org.junit.Test;
 
 public class LayoutPreviewTest {
     @Test
+    public void previewsComposeJsonWithoutChangingTheRawLine() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var panel = new LayoutPreview();
+            String line =
+                    "\033[36mapi_1 |\033[0m {\"timeMillis\":123,\"loggerName\":\"api\",\"level\":\"WARN\",\"message\":\"a | b\"}";
+            panel.samples.setText(line);
+            for (String dialect : new String[] {"JSON Lines", "JSON paths"}) {
+                panel.dialect.setSelectedItem(dialect);
+                if (dialect.equals("JSON paths"))
+                    panel.pattern.setText("time=timeMillis logger=loggerName level=level message=message");
+                panel.preview();
+                assertTrue(panel.hasApproval());
+                assertEquals(line, panel.results.getValueAt(0, 0));
+                assertTrue(panel.results.getValueAt(0, 1).toString().endsWith("a | b"));
+            }
+        });
+    }
+
+    @Test
+    public void previewsOriginalComposeExample() throws Exception {
+        // Apache Chainsaw #17. Keep the ANSI sequences and the padded service name.
+        String line =
+                "\033[36mapp_1                        |\033[0m 2023-01-09 19:59:02,911 DEBUG [org.apa.cam.pro.FilterProcessor]-{Camel (camel-1) thread #20 - Split}-Filter matches: true for exchange: Exchange[1B8CEEBBF0626A1-0000000000000007]";
+        SwingUtilities.invokeAndWait(() -> {
+            var panel = new LayoutPreview();
+            panel.pattern.setText("%d{yyyy-MM-dd HH:mm:ss,SSS} %p [%c]-{%t}-%m");
+            panel.samples.setText(line);
+            panel.preview();
+            assertEquals(line, panel.results.getValueAt(0, 0));
+            assertTrue(panel.hasApproval());
+            assertEquals(
+                    "2023-01-09 19:59:02,911  DEBUG  org.apa.cam.pro.FilterProcessor  [Camel (camel-1) thread #20 - Split]  Filter matches: true for exchange: Exchange[1B8CEEBBF0626A1-0000000000000007]",
+                    panel.results.getValueAt(0, 1));
+        });
+    }
+
+    @Test
     public void previewsCustomJsonPathsAndSavesOnlyCheckedMappings() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var panel = new LayoutPreview();

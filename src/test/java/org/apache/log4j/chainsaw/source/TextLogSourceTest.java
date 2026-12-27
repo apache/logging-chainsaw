@@ -180,6 +180,38 @@ public class TextLogSourceTest {
     }
 
     @Test
+    public void detectsOriginalComposeExampleInFilesAndCommands() throws Exception {
+        String line =
+                "\033[36mapp_1                        |\033[0m 2023-01-09 19:59:02,911 DEBUG [org.apa.cam.pro.FilterProcessor]-{Camel (camel-1) thread #20 - Split}-Filter matches: true for exchange: Exchange[1B8CEEBBF0626A1-0000000000000007]";
+        var file = folder.newFile("camel.log").toPath();
+        Files.writeString(file, line + "\n");
+        for (var input : List.of(new TextLogSource(file, false, status::add), testCommand(file.toString()))) {
+            var events = new LinkedBlockingQueue<ChainsawLoggingEvent>();
+            input.addChainsawEventBatchListener(events::addAll);
+            start(input);
+            try {
+                var event = events.poll(5, SECONDS);
+                assertNotNull(event);
+                assertEquals("app_1", event.getProperty("SERVICE"));
+                assertEquals(Level.DEBUG, event.m_level);
+                assertEquals("org.apa.cam.pro.FilterProcessor", event.m_logger);
+                assertEquals("Camel (camel-1) thread #20 - Split", event.m_threadName);
+                assertEquals(
+                        LocalDateTime.parse("2023-01-09T19:59:02.911")
+                                .atZone(ZoneId.systemDefault())
+                                .toInstant(),
+                        event.m_timestamp);
+                assertEquals(
+                        "Filter matches: true for exchange: Exchange[1B8CEEBBF0626A1-0000000000000007]",
+                        event.getMessageBody());
+                assertEquals(line, event.getOriginalMessage());
+            } finally {
+                input.shutdown();
+            }
+        }
+    }
+
+    @Test
     public void readsComposeAndLogfmtFromFilesAndCommands() throws Exception {
         String first = "\033[32mapi-1  |\033[0m \033[31mERROR\033[0m shop.Cart - denied";
         String second = "music-2 | time=\"2025-01-02T03:04:05Z\" level=warn msg=\"scan \\\"aborted\\\"\" count=42";
