@@ -1,0 +1,68 @@
+#!/bin/sh
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to you under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+set -eu
+# Run from the project root after a clean packaging build.
+fail() {
+    echo "$*" >&2
+    exit 1
+}
+
+mode=${1:-check}
+set -- target/apache-chainsaw-*-src.zip
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail "Expected one source ZIP in target."
+name=$(basename "$1" -src.zip)
+work=$(mktemp -d "${TMPDIR:-/tmp}/chainsaw packaging.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+unzip -q "$1" -d "$work/source"
+source_dir="$work/source/$name"
+[ "$(ls -A "$work/source")" = "$name" ] || fail "Expected a single $name directory."
+for file in pom.xml .mvn/jvm.config LICENSE NOTICE README.md HOWTOBUILD.txt start.sh spotbugs-exclude.xml \
+    src/main/java/org/apache/log4j/chainsaw/ChainsawStarter.java src/main/filtered/chainsaw-build.properties \
+    src/main/resources/logo.icns src/test/packaging.sh src/test/resources/org/apache/log4j/chainsaw/source/logback.log; do
+    cmp "$file" "$source_dir/$file" || fail "Check $file in the source ZIP."
+done
+[ -x "$source_dir/start.sh" ] || fail "The source launcher must be executable."
+[ -z "$(find "$source_dir" \( -name .git -o -name target -o -name .flattened-pom.xml -o -name '*.jar' -o -name '*.class' \) -print)" ] ||
+    fail "Remove generated files and build outputs from the source ZIP."
+
+check_portable() {
+    root="$1/$name"
+    [ "$(ls -A "$1")" = "$name" ] || fail "Expected a single $name directory."
+    for file in LICENSE NOTICE HOWTOBUILD.txt; do
+        cmp "$file" "$root/$file" || fail "Check $file in $1."
+    done
+    [ -x "$root/bin/chainsaw" ] || fail "The portable launcher must be executable."
+    sh -n "$root/bin/chainsaw"
+    [ -s "$root/bin/chainsaw.bat" ] || fail "Missing Windows launcher."
+    version=${name#apache-chainsaw-}
+    cmp "target/$name.jar" "$root/repo/log4j/apache-chainsaw/$version/$name.jar"
+    diff -r target/appassembler/repo "$root/repo"
+}
+
+unzip -q "target/$name-standalone.zip" -d "$work/portable"
+check_portable "$work/portable"
+mkdir "$work/tar"
+tar -xzf "target/$name-standalone.tar.gz" -C "$work/tar"
+check_portable "$work/tar"
+
+if [ "$mode" = "--rebuild" ]; then
+    # Compare only the portable outputs. Do not generate a second native installer.
+    (cd "$source_dir" && mvn -B clean package '-Ppackaging,!mac' -DskipTests)
+    for artifact in "$name.jar" "$name-src.zip" "$name-standalone.zip" "$name-standalone.tar.gz"; do
+        cmp "target/$artifact" "$source_dir/target/$artifact" || fail "Rebuilt $artifact differs."
+    done
+fi
