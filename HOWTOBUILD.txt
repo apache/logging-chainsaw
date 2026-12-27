@@ -87,3 +87,16 @@ If the archive tool removes execute permissions, run sh bin/chainsaw.
 On Windows, run this command in Command Prompt.
 
     bin\chainsaw.bat
+
+Check the Windows launcher
+--------------------------
+
+From the project root on a Windows desktop with JDK 21 on PATH, run these
+commands in PowerShell 7. The test uses a temporary settings directory.
+
+    mvn -B clean package -Ppackaging -DskipTests
+    ./src/test/windows.ps1
+
+The check starts the extracted batch file from a path with spaces. It
+follows a sample file, filters a multiline exception, opens and closes
+tabs with keyboard shortcuts and waits for the application to exit.
