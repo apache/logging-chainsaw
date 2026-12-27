@@ -27,6 +27,12 @@ set -- target/apache-chainsaw-*-src.zip
 name=$(basename "$1" -src.zip)
 work=$(mktemp -d "${TMPDIR:-/tmp}/chainsaw-packaging.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
+grep -Eq '^Copyright 2002-[0-9]{4} The Apache Software Foundation$' NOTICE ||
+    fail "Check the Chainsaw copyright line."
+grep -Fxq 'This product includes software developed at' NOTICE || fail "Check the ASF attribution."
+for file in LICENSE NOTICE; do
+    unzip -p "target/$name.jar" "META-INF/$file" | cmp "$file" - || fail "Check $file inside the application JAR."
+done
 unzip -q "$1" -d "$work/source"
 source_dir="$work/source/$name"
 [ "$(ls -A "$work/source")" = "$name" ] || fail "Expected a single $name directory."
@@ -39,10 +45,30 @@ done
 [ -z "$(find "$source_dir" \( -name .git -o -name target -o -name .flattened-pom.xml -o -name '*.jar' -o -name '*.class' \) -print)" ] ||
     fail "Remove generated files and build outputs from the source ZIP."
 
+if find "$source_dir/src/main/resources" -path '*/chainsaw/icons/*.gif' | grep -q .; then
+    fail "Remove legacy graphics from the source distribution."
+fi
+unzip -Z1 "target/$name.jar" > "$work/entries"
+if grep -E '^org/apache/log4j/chainsaw/icons/.*[.]gif$' "$work/entries"; then
+    fail "Remove legacy graphics from the application JAR."
+fi
+
+check_binary_notice() {
+    cmp src/assembly/NOTICE "$1/NOTICE" || fail "Check the binary NOTICE."
+    head -n "$(wc -l < NOTICE | tr -d ' ')" "$1/NOTICE" | cmp NOTICE - || fail "Check the binary attribution."
+    grep -Fq 'Tim Fennell' "$1/NOTICE" || fail "Check the Log4j Core attribution."
+    grep -Fq 'Christian Grobmeier' "$1/NOTICE" || fail "Check the JJSON attribution."
+}
+
+unzip -q "target/$name-bin.zip" "$name/NOTICE" "$name/LICENSE" -d "$work/bin"
+check_binary_notice "$work/bin/$name"
+cmp LICENSE "$work/bin/$name/LICENSE"
+
 check_portable() {
     root="$1/$name"
     [ "$(ls -A "$1")" = "$name" ] || fail "Expected a single $name directory."
-    for file in LICENSE NOTICE HOWTOBUILD.txt; do
+    check_binary_notice "$root"
+    for file in LICENSE HOWTOBUILD.txt; do
         cmp "$file" "$root/$file" || fail "Check $file in $1."
     done
     [ -x "$root/bin/chainsaw" ] || fail "The portable launcher must be executable."
