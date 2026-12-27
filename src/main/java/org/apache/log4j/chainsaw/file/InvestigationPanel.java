@@ -42,7 +42,7 @@ final class InvestigationPanel extends JPanel {
     static void save(LogUI ui) {
         var views = capture(ui);
         if (views.isEmpty()) {
-            JOptionPane.showMessageDialog(ui, "Open a local file or a saved SSH or Docker bookmark first.");
+            JOptionPane.showMessageDialog(ui, "Open a local file or a saved remote bookmark first.");
             return;
         }
         var name = new JTextField(32);
@@ -131,7 +131,11 @@ final class InvestigationPanel extends JPanel {
             var source = panel.getLogSource();
             var file = source.file();
             if (file == null && source.bookmarkName() == null) continue;
-            Kind kind = file != null ? Kind.FILE : source.isDocker() ? Kind.DOCKER : Kind.SSH;
+            Kind kind;
+            if (file != null) kind = Kind.FILE;
+            else if (source.isKubernetes()) kind = Kind.KUBERNETES;
+            else if (source.isDocker()) kind = Kind.DOCKER;
+            else kind = Kind.SSH;
             String target = file != null ? file.toAbsolutePath().normalize().toString() : source.bookmarkName();
             var layout = source.layout();
             var highlights = panel.getCurrentRuleColorizer().getRules().stream()
@@ -170,6 +174,7 @@ final class InvestigationPanel extends JPanel {
             var entry = library.stream()
                     .filter(e -> e.name.equals(view.target())
                             && (view.kind() == Kind.SSH && e.journal != null
+                                    || view.kind() == Kind.KUBERNETES && e.kubernetes != null
                                     || view.kind() == Kind.DOCKER && e.docker != null))
                     .findFirst()
                     .orElse(null);
@@ -207,6 +212,8 @@ final class InvestigationPanel extends JPanel {
                                 ? null
                                 : JavaLayout.compile(JavaLayout.Dialect.valueOf(view.dialect()), view.pattern());
                         apply(ui.openLogFile(file, view.follow(), layout), view, colors);
+                    } else if (entry.kubernetes != null) {
+                        apply(bookmarks.connectKubernetes(entry.kubernetes, entry.name), view, colors);
                     } else if (entry.journal != null) {
                         apply(bookmarks.connect(entry.journal), view, colors);
                     } else {

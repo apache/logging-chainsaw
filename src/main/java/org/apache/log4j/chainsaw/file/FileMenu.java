@@ -37,6 +37,7 @@ public class FileMenu extends JMenu {
     final Action snapshot;
     final Action ssh;
     final Action docker;
+    final Action kubernetes;
     private final Action exitAction;
     private final Action loadLog4JAction;
     private final JMenuItem closeTab;
@@ -134,6 +135,12 @@ public class FileMenu extends JMenu {
             }
         };
         add(docker);
+        kubernetes = new AbstractAction("Open Kubernetes logs…") {
+            public void actionPerformed(ActionEvent e) {
+                bookmarks.openKubernetesLogs();
+            }
+        };
+        add(kubernetes);
         add(new AbstractAction("Open with Java Layout…") {
             public void actionPerformed(ActionEvent e) {
                 openWithLayout(logUI);
@@ -244,6 +251,7 @@ public class FileMenu extends JMenu {
         menu.add(snapshot);
         menu.addSeparator();
         menu.add(docker);
+        menu.add(kubernetes);
         menu.add(ssh);
         menu.addSeparator();
         menu.add(investigations);

@@ -217,6 +217,14 @@ public final class TextLogSource {
         return source;
     }
 
+    public static TextLogSource kubernetes(String name, ProcessBuilder command, Consumer<String> status) {
+        return new TextLogSource(name, command, status, null, "Kubernetes");
+    }
+
+    public boolean isKubernetes() {
+        return "Kubernetes".equals(transport);
+    }
+
     private TextLogSource(
             String name,
             ProcessBuilder command,
@@ -231,7 +239,7 @@ public final class TextLogSource {
         this.command = command;
         this.status = status;
         setName(name);
-        int separator = name.lastIndexOf('@');
+        int separator = isKubernetes() ? -1 : name.lastIndexOf('@');
         source = sessionLabel(separator < 0 ? name : "SSH " + name.substring(separator + 1));
     }
 
@@ -245,7 +253,7 @@ public final class TextLogSource {
         if (file != null) {
             return file.toAbsolutePath().toString();
         }
-        if ("Docker".equals(transport)) return getName();
+        if (isDocker() || isKubernetes()) return getName();
         // Never display the complete command. It can contain credentials.
         List<String> args = command.command();
         String remote = args.get(args.size() - 1).trim();
@@ -269,7 +277,8 @@ public final class TextLogSource {
 
     /** Compare source details privately. Display names can collide or change. */
     public boolean matchesOpenSource(TextLogSource requested, boolean fromPicker) {
-        if (!transport.equals(requested.transport) || (!fromPicker && !"SSH".equals(transport))) return false;
+        if (!transport.equals(requested.transport) || (!fromPicker && !"SSH".equals(transport) && !isKubernetes()))
+            return false;
         if (layout != requested.layout
                 && (layout == null
                         || requested.layout == null
@@ -392,6 +401,9 @@ public final class TextLogSource {
                         throw new IOException(
                                 "Docker logs exited with status " + exit + ". Check the container and Docker access.");
                     }
+                    if (isKubernetes())
+                        throw new IOException("kubectl logs exited with status " + exit
+                                + ". Check pod availability and permission to read logs.");
                     throw new IOException("SSH exited with status " + exit + ". Check the host, key and command.");
                 }
             }
@@ -501,7 +513,9 @@ public final class TextLogSource {
         if (worker != Thread.currentThread()) {
             throw new InterruptedException();
         }
-        Process child = builder.redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        Process child = builder.redirectError(
+                        isKubernetes() ? ProcessBuilder.Redirect.DISCARD : ProcessBuilder.Redirect.INHERIT)
+                .start();
         try {
             synchronized (this) {
                 if (worker != Thread.currentThread()) {

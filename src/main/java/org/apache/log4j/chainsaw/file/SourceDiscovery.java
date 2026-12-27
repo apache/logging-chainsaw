@@ -27,11 +27,14 @@ final class SourceDiscovery {
     private SourceDiscovery() {}
 
     static String[] list(ProcessBuilder builder, String failure) throws IOException, InterruptedException {
+        return list(builder, failure, builder.command().getFirst().equals("ssh") ? "SSH" : "Docker");
+    }
+
+    static String[] list(ProcessBuilder builder, String failure, String tool) throws IOException, InterruptedException {
         Process process;
         try {
             process = builder.start();
         } catch (IOException ex) {
-            String tool = builder.command().getFirst().equals("ssh") ? "SSH" : "Docker";
             throw new IOException("Cannot start " + tool + ". Check that the CLI is on PATH.", ex);
         }
         try {
@@ -60,6 +63,7 @@ final class SourceDiscovery {
             String text = output.get(2, TimeUnit.SECONDS);
             if (process.exitValue() != 0) {
                 String diagnostic = errors.get(2, TimeUnit.SECONDS);
+                if ("kubectl".equals(tool)) throw new IOException(failure);
                 if (diagnostic.contains("host key verification failed")
                         || diagnostic.contains("remote host identification has changed"))
                     throw new IOException("SSH could not verify the host key. Verify it before retrying.");

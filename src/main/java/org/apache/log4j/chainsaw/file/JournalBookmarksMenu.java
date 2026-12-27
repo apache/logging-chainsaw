@@ -34,12 +34,55 @@ public final class JournalBookmarksMenu extends JMenu {
     private final LogUI ui;
     private final BookmarkLibrary library = new BookmarkLibrary(directory.getParent());
     private final DockerMenu docker;
+    private final Kubernetes kube = new Kubernetes(() -> new ProcessBuilder("kubectl"));
 
     public JournalBookmarksMenu(LogUI ui) {
         super("Bookmarks");
         this.ui = ui;
         docker = new DockerMenu(ui, this::refresh);
         refresh();
+    }
+
+    void openKubernetesLogs() {
+        var dialog = new JDialog(ui, "Open Kubernetes logs", true);
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        var picker = new KubernetesPicker(kube);
+        picker.open.addActionListener(e -> {
+            var target = picker.selected();
+            dialog.dispose();
+            connectKubernetes(target, null);
+        });
+        picker.save.addActionListener(e -> {
+            var target = picker.selected();
+            String name = JOptionPane.showInputDialog(
+                    dialog, "Bookmark name", "Bookmark Kubernetes logs", JOptionPane.PLAIN_MESSAGE);
+            if (name == null) return;
+            name = name.strip();
+            try {
+                library.addKubernetes(name, target);
+                refresh();
+                dialog.dispose();
+                connectKubernetes(target, name);
+            } catch (FileAlreadyExistsException ex) {
+                error("Choose a different Kubernetes bookmark name.");
+            } catch (IOException | IllegalArgumentException ex) {
+                error(ex.getMessage());
+            }
+        });
+        dialog.setContentPane(picker);
+        dialog.getRootPane()
+                .registerKeyboardAction(
+                        e -> dialog.dispose(), KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dialog.pack();
+        dialog.setMinimumSize(dialog.getSize());
+        dialog.setLocationRelativeTo(ui);
+        dialog.setVisible(true);
+    }
+
+    LogPanel connectKubernetes(Kubernetes.Target target, String name) {
+        var source = kube.stream(target, ui::streamStatus);
+        source.setBookmarkName(name);
+        return ui.openRemoteLog(source);
     }
 
     public void openDockerLogs() {
@@ -74,10 +117,10 @@ public final class JournalBookmarksMenu extends JMenu {
         saved = library.entries();
         firePropertyChange("saved", previous, saved);
         for (var entry : saved) {
-            if (!entry.favourite && entry.journal == null) continue;
+            if (!entry.favourite && entry.journal == null && entry.kubernetes == null) continue;
             var item = add((entry.favourite ? "★  " : "") + entry.name + " · " + entry.type);
             item.setToolTipText(entry.target);
-            item.setEnabled(entry.journal != null || entry.docker != null || entry.file != null);
+            item.setEnabled(entry.available());
             item.addActionListener(event -> open(entry));
         }
         if (getItemCount() > 2) addSeparator();
@@ -90,6 +133,7 @@ public final class JournalBookmarksMenu extends JMenu {
 
     void open(BookmarkLibrary.Entry entry) {
         if (entry.journal != null) connect(entry.journal);
+        else if (entry.kubernetes != null) connectKubernetes(entry.kubernetes, entry.name);
         else if (entry.docker != null) docker.discover(entry.docker.context, entry.docker);
         else ui.openLogFile(entry.file.toFile(), entry.follow);
     }
@@ -122,6 +166,10 @@ public final class JournalBookmarksMenu extends JMenu {
         menu.add("Docker container…").addActionListener(e -> {
             dialog.dispose();
             docker.create();
+        });
+        menu.add("Kubernetes pod…").addActionListener(e -> {
+            dialog.dispose();
+            openKubernetesLogs();
         });
         dialog.setContentPane(panel);
         dialog.getRootPane()

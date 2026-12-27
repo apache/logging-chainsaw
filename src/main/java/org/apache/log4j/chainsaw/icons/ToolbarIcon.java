@@ -26,6 +26,7 @@ public enum ToolbarIcon implements Icon {
     FIND_NEXT("Find next"),
     OPEN("Open and follow"),
     CONTAINER("Docker"),
+    KUBERNETES("Kubernetes"),
     TERMINAL("SSH"),
     STOP("Stop reading"),
     UNDOCK("Undock tab"),
@@ -85,6 +86,14 @@ public enum ToolbarIcon implements Icon {
                 case CONTAINER:
                     line(g, 2, 6, 10, 2, 18, 6, 18, 14, 10, 18, 2, 14, 2, 6, 10, 10, 18, 6);
                     line(g, 10, 10, 10, 18);
+                    break;
+                case KUBERNETES:
+                    g.drawOval(7, 1, 6, 6);
+                    g.drawOval(1, 13, 6, 6);
+                    g.drawOval(13, 13, 6, 6);
+                    line(g, 9, 7, 5, 13);
+                    line(g, 11, 7, 15, 13);
+                    line(g, 7, 16, 13, 16);
                     break;
                 case TERMINAL:
                     g.drawRoundRect(1, 3, 18, 14, 3, 3);

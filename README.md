@@ -18,7 +18,7 @@
 # Apache Chainsaw
 
 Apache Chainsaw is a desktop log viewer. Open a local file, follow a remote
-log over SSH or read Docker container output. Filter events and inspect Java
+log over SSH or read Docker or Kubernetes container output. Filter events and inspect Java
 stack traces without leaving the viewer.
 
 ## Run from source
@@ -65,7 +65,7 @@ Use **Ctrl+Shift+T** (**⌘⇧T** on macOS) to toggle the logger sidebar.
 
 Select **Open file** or drop files onto the tab to follow new lines.
 Select **Open snapshot** to read a file once. Use **Open ▾** on the toolbar
-to access files, Docker and SSH from any tab.
+to access files, Docker, Kubernetes and SSH from any tab.
 
 To try Chainsaw without a running service, select **Open snapshot** and open
 [`spring-boot.log`](src/test/resources/org/apache/log4j/chainsaw/source/spring-boot.log).
@@ -89,7 +89,7 @@ The preview does not start a connection.
 ## Open bookmarks
 
 Select **Bookmarks → Open bookmarks…** or press **Ctrl+Shift+B** (**⌘⇧B** on macOS).
-Select **Add source** to save a local file, SSH journal or Docker container.
+Select **Add source** to save a local file, SSH journal, Docker container or Kubernetes pod.
 For a file, keep **Follow new lines** selected to read new entries as they arrive.
 
 Search by name, host or path. Click a source to open it. Click its star to
@@ -135,6 +135,25 @@ For logfmt, include a recognised `level` and a `msg` or `message` field.
 For example, `time="2025-01-02T03:04:05Z" level=warn msg="scan paused" count=42`
 shows **WARN** and **scan paused**. The context retains `count`.
 Docker recording time supplies the date when the record has no timestamp.
+
+## Follow Kubernetes logs
+
+Install `kubectl` on the PATH used by Chainsaw. Use a trusted kubeconfig
+and an account that can authenticate without an interactive prompt.
+
+1. Select **Kubernetes** in a new tab or **File → Open Kubernetes logs…**.
+2. Select a context. Chainsaw requests its namespaces without changing your
+   current kubectl context. If namespace listing is restricted, type a known namespace.
+3. Choose **List pods**, then select a pod and one application container.
+4. Choose **Open logs** or **Bookmark and open…**.
+
+Chainsaw requests the last 250 lines and follows new output. Your account
+needs permission to list and get pods and to read pod logs in that namespace.
+Stop or close the tab to disconnect. The container continues running.
+
+A bookmark stores the context, namespace, pod and container names. It uses
+the local kubectl configuration when reopened. If a rollout changes the
+pod name, select the replacement pod and save a new bookmark.
 
 ## Open Docker logs
 

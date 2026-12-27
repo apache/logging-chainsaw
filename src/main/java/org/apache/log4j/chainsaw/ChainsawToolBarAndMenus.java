@@ -615,7 +615,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
         });
         stopButton.setAction(fileMenu.getStopAction());
         ToolbarIcon.OPEN.install(fileOpenButton);
-        fileOpenButton.setToolTipText("Open a file, Docker logs or an SSH stream");
+        fileOpenButton.setToolTipText("Open a file, Docker logs, Kubernetes logs or an SSH stream");
         fileOpenButton.getAccessibleContext().setAccessibleName("Open source menu");
         ToolbarIcon.STOP.install(stopButton);
         toolbar.add(fileOpenButton);

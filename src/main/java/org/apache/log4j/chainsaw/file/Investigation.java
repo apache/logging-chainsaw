@@ -31,7 +31,8 @@ final class Investigation {
     enum Kind {
         FILE,
         SSH,
-        DOCKER
+        DOCKER,
+        KUBERNETES
     }
 
     record Highlight(String expression, int background, int foreground) {}

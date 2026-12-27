@@ -163,7 +163,7 @@ final class BookmarkPanel extends JPanel {
         }
         if (rows.getComponentCount() == 0) {
             String message = entries.isEmpty()
-                    ? "Add a file, SSH journal or Docker container to get started."
+                    ? "Add a file, SSH source or container to get started."
                     : favourites && search.getText().isBlank()
                             ? "Select ☆ beside a source to add it here."
                             : "No matching sources";
@@ -187,7 +187,7 @@ final class BookmarkPanel extends JPanel {
         launch.setLayout(new BorderLayout(12, 0));
         launch.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 4));
         JLabel badge = new JLabel(entry.type, SwingConstants.CENTER);
-        badge.setPreferredSize(new Dimension(66, 32));
+        badge.setPreferredSize(new Dimension(entry.kubernetes == null ? 66 : 96, 32));
         badge.setFont(badge.getFont().deriveFont(Font.BOLD, 12f));
         Color colour = entry.journal != null
                 ? new Color(dark ? 0x68debf : 0x007461)
@@ -212,7 +212,7 @@ final class BookmarkPanel extends JPanel {
         launch.add(labels);
         launch.setToolTipText("Open " + entry.name + " · " + entry.target);
         launch.getAccessibleContext().setAccessibleName("Open " + entry.type + " " + entry.name + " " + entry.target);
-        boolean available = entry.file != null || entry.journal != null || entry.docker != null;
+        boolean available = entry.available();
         launch.setEnabled(available);
         launch.addActionListener(e -> open.accept(entry));
         row.add(launch);

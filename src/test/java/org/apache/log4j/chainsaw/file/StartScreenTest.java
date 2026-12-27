@@ -313,9 +313,9 @@ public class StartScreenTest {
             var tabs = ui.getTabbedPane();
             assertEquals("New Tab", tabs.getTitleAt(0));
             var start = (Container) tabs.getComponentAt(0);
-            for (String name :
-                    new String[] {"Open file", "Docker", "SSH", "Open snapshot", "Saved checkout", "Open investigation…"
-                    }) {
+            for (String name : new String[] {
+                "Open file", "Docker", "Kubernetes", "SSH", "Open snapshot", "Saved checkout", "Open investigation…"
+            }) {
                 var button = find(start, name);
                 assertNotNull(name, button);
                 assertTrue(button.isFocusable());
@@ -450,6 +450,7 @@ public class StartScreenTest {
         SwingUtilities.invokeAndWait(() -> {
             var menu = ui.getJMenuBar().getMenu(0).getPopupMenu();
             assertNotNull(find(menu, "Save investigation…"));
+            assertNotNull(find(menu, "Open Kubernetes logs…"));
             assertNotNull(find(menu, "Open investigation…"));
         });
     }
@@ -558,6 +559,33 @@ public class StartScreenTest {
                 assertEquals(1, ui.getSources().size());
             } finally {
                 ui.sourcePanels().forEach(ui::closeTab);
+            }
+        });
+    }
+
+    @Test
+    public void kubernetesInvestigationKeepsTheBookmarkOffline() throws Exception {
+        var target = new Kubernetes.Target("qa", "shop", "cart-1", "web");
+        new BookmarkLibrary(SettingsManager.getSettingsDirectory().toPath()).addKubernetes("Checkout pod", target);
+        SwingUtilities.invokeAndWait(() -> {
+            var menu = new JournalBookmarksMenu(ui);
+            var source = new Kubernetes(() -> new ProcessBuilder("kubectl")).stream(target, ui::streamStatus);
+            var panel = ui.addSource(source);
+            try {
+                menu.open(menu.saved().stream()
+                        .filter(e -> e.kubernetes != null)
+                        .findFirst()
+                        .orElseThrow());
+                assertEquals(1, ui.getSources().size());
+                var views = InvestigationPanel.capture(ui);
+                assertEquals("KUBERNETES", views.getFirst().kind().name());
+                assertEquals("Checkout pod", views.getFirst().target());
+                var preview = new InvestigationPanel(ui, menu, views);
+                assertTrue(preview.choices.getFirst().isEnabled());
+                assertFalse(preview.choices.getFirst().isSelected());
+                assertFalse(source.isRunning());
+            } finally {
+                ui.closeTab(panel);
             }
         });
     }

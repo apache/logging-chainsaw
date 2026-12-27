@@ -53,10 +53,11 @@ public final class StartPanel extends JScrollPane {
         content.add(brand);
         content.add(Box.createVerticalStrut(22));
 
-        var actions = new JPanel(new GridLayout(1, 3, 10, 0));
+        var actions = new JPanel(new GridLayout(1, 4, 10, 0));
         open = source("Open file", ToolbarIcon.OPEN, files.getLog4JFileOpenAction());
         actions.add(open);
         actions.add(source("Docker", ToolbarIcon.CONTAINER, files.docker));
+        actions.add(source("Kubernetes", ToolbarIcon.KUBERNETES, files.kubernetes));
         actions.add(source("SSH", ToolbarIcon.TERMINAL, files.ssh));
         content.add(actions);
         content.add(Box.createVerticalStrut(6));
@@ -198,12 +199,12 @@ public final class StartPanel extends JScrollPane {
         saved.removeAll();
         for (var entry : bookmarks.saved().stream().limit(4).toList()) {
             var button = row(entry.name, entry.target, entry.type);
-            button.setEnabled(entry.journal != null || entry.docker != null || entry.file != null);
+            button.setEnabled(entry.available());
             button.addActionListener(e -> bookmarks.open(entry));
             saved.add(button);
         }
         if (saved.getComponentCount() == 0)
-            saved.add(new JLabel("Save a file, Docker container or SSH journal for quick access."));
+            saved.add(new JLabel("Bookmark a file, container or SSH source for quick access."));
         saved.revalidate();
         saved.repaint();
     }

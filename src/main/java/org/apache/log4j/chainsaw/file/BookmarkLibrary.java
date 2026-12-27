@@ -43,6 +43,12 @@ final class BookmarkLibrary {
         String target = "";
         JournalBookmark journal;
         DockerBookmark docker;
+        Kubernetes.Target kubernetes;
+
+        boolean available() {
+            return file != null || journal != null || docker != null || kubernetes != null;
+        }
+
         Path file;
         boolean follow;
 
@@ -68,6 +74,15 @@ final class BookmarkLibrary {
                 type = "SSH";
                 target = journal.host + " · "
                         + (journal.path != null ? journal.path : (journal.user ? "User · " : "") + journal.units);
+            } else if (directory.equals("kubernetes")) {
+                kubernetes = new Kubernetes.Target(
+                        fields.getProperty("context"),
+                        fields.getProperty("namespace"),
+                        fields.getProperty("pod"),
+                        fields.getProperty("container"));
+                type = "Kubernetes";
+                target = kubernetes.label();
+                follow = true;
             } else if (directory.equals("docker")) {
                 docker = DockerBookmark.load(parent, name);
                 type = "Docker";
@@ -87,7 +102,7 @@ final class BookmarkLibrary {
 
     List<Entry> entries() {
         var entries = new ArrayList<Entry>();
-        for (String directory : List.of("journals", "docker", "files")) {
+        for (String directory : List.of("journals", "docker", "files", "kubernetes")) {
             var records = root.resolve(directory).toFile().listFiles((dir, name) -> name.endsWith(".properties"));
             if (records == null) continue;
             for (var record : records) {
@@ -112,6 +127,19 @@ final class BookmarkLibrary {
             fields.load(in);
         }
         return fields;
+    }
+
+    void addKubernetes(String name, Kubernetes.Target target) throws IOException {
+        JournalBookmark.validateName(name);
+        var directory = Files.createDirectories(root.resolve("kubernetes"));
+        var fields = new Properties();
+        fields.setProperty("context", target.context());
+        fields.setProperty("namespace", target.namespace());
+        fields.setProperty("pod", target.pod());
+        fields.setProperty("container", target.container());
+        try (var out = Files.newOutputStream(directory.resolve(name + ".properties"), StandardOpenOption.CREATE_NEW)) {
+            fields.store(out, "Chainsaw Kubernetes");
+        }
     }
 
     void addFile(String name, Path file, boolean follow) throws IOException {
