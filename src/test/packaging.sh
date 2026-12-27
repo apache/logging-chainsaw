@@ -25,7 +25,7 @@ mode=${1:-check}
 set -- target/apache-chainsaw-*-src.zip
 [ "$#" -eq 1 ] && [ -f "$1" ] || fail "Expected one source ZIP in target."
 name=$(basename "$1" -src.zip)
-work=$(mktemp -d "${TMPDIR:-/tmp}/chainsaw packaging.XXXXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/chainsaw-packaging.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 unzip -q "$1" -d "$work/source"
 source_dir="$work/source/$name"
