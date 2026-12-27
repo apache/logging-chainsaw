@@ -45,11 +45,12 @@ done
 [ -z "$(find "$source_dir" \( -name .git -o -name target -o -name .flattened-pom.xml -o -name '*.jar' -o -name '*.class' \) -print)" ] ||
     fail "Remove generated files and build outputs from the source ZIP."
 
-if find "$source_dir/src/main/resources" -path '*/chainsaw/icons/*.gif' | grep -q .; then
+[ ! -d "$source_dir/src/site" ] || fail "Keep the historical website out of the source ZIP."
+if find "$source_dir/src/main" \( -path '*/chainsaw/icons/*.gif' -o -name Chainsawv2.gif \) | grep -q .; then
     fail "Remove legacy graphics from the source distribution."
 fi
 unzip -Z1 "target/$name.jar" > "$work/entries"
-if grep -E '^org/apache/log4j/chainsaw/icons/.*[.]gif$' "$work/entries"; then
+if grep -E '^org/apache/log4j/chainsaw/(icons/.*|doc-files/Chainsawv2)[.]gif$' "$work/entries"; then
     fail "Remove legacy graphics from the application JAR."
 fi
 
