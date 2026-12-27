@@ -357,7 +357,6 @@
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-jar-plugin</artifactId>
-            <version>3.2.2</version>
             <configuration>
               <archive>
                 <manifest>
@@ -381,12 +380,13 @@
           <plugin>
             <groupId>org.codehaus.mojo</groupId>
             <artifactId>appassembler-maven-plugin</artifactId>
+            <version>2.1.0</version>
             <configuration>
               <showConsoleWindow>false</showConsoleWindow>
               <programs>
                 <program>
                   <mainClass>${chainsaw.mainclass}</mainClass>
-                  <name>chainsaw</name>
+                  <id>chainsaw</id>
                 </program>
               </programs>
             </configuration>
@@ -411,34 +411,10 @@
                 <phase>package</phase>
                 <configuration>
                   <descriptors>
+                    <descriptor>src/assembly/src.xml</descriptor>
                     <descriptor>src/assembly/bin.xml</descriptor>
                     <descriptor>src/assembly/standalone.xml</descriptor>
                   </descriptors>
-                  <!-- we append the assembly ID here,but note that the bin assembly does not have an id specified
-                      in its config, so it doesn't have a suffix -->
-                  <appendAssemblyId>true</appendAssemblyId>
-                </configuration>
-              </execution>
-            </executions>
-          </plugin>
-          <plugin>
-            <groupId>org.codehaus.mojo</groupId>
-            <artifactId>build-helper-maven-plugin</artifactId>
-            <executions>
-              <execution>
-                <id>attach-artifacts</id>
-                <goals>
-                  <goal>attach-artifact</goal>
-                </goals>
-                <phase>package</phase>
-                <configuration>
-                  <artifacts>
-                    <artifact>
-                      <file>target/${project.artifactId}-${project.version}-standalone.zip</file>
-                      <type>zip</type>
-                      <classifier>standalone</classifier>
-                    </artifact>
-                  </artifacts>
                 </configuration>
               </execution>
             </executions>

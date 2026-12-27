@@ -25,7 +25,6 @@
 		<format>zip</format>
 		<format>tar.gz</format>
 	</formats>
-	<includeSiteDirectory>true</includeSiteDirectory>
 	<dependencySets>
 	   <dependencySet/>
 	</dependencySets>
