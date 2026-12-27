@@ -86,8 +86,9 @@ public enum ToolbarIcon implements Icon {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             g.setStroke(new BasicStroke(1.65f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.setColor(component.getForeground());
-            if (!component.isEnabled()) g.setComposite(AlphaComposite.SrcOver.derive(0.38f));
+            // Aqua renders screen menu icons without a Swing component.
+            g.setColor(component == null ? UIManager.getColor("MenuItem.foreground") : component.getForeground());
+            if (component != null && !component.isEnabled()) g.setComposite(AlphaComposite.SrcOver.derive(0.38f));
             switch (this) {
                 case FIND_PREVIOUS:
                     line(g, 5, 12, 10, 7, 15, 12);
