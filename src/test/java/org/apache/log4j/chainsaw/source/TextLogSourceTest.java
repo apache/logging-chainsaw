@@ -59,6 +59,98 @@ public class TextLogSourceTest {
     }
 
     @Test
+    public void resetPreservesMidnightAcrossLiveLayoutChange() throws Exception {
+        Path path = folder.newFile("switch.log").toPath();
+        Files.writeString(path, "23:59:59.900 INFO|app.Api|before\n");
+        var input = new TextLogSource(path, true, status::add);
+        input.setLayout(JavaLayout.compile(JavaLayout.Dialect.LOG4J2, "%d{HH:mm:ss.SSS} %p|%c|%m"));
+        BlockingQueue<ChainsawLoggingEvent> events = new LinkedBlockingQueue<>();
+        input.addChainsawEventBatchListener(events::addAll);
+        start(input);
+        var first = events.poll(5, SECONDS);
+        assertNotNull(first);
+        input.setLayout(null);
+        Files.writeString(path, "00:00:00.100 [main] INFO app.Api - after\n", APPEND);
+        var second = events.poll(5, SECONDS);
+        assertNotNull(second);
+        assertEquals(first.m_timestamp.plusMillis(200), second.m_timestamp);
+    }
+
+    @Test
+    public void recordedTimesAndAmbiguousLinesDoNotAdvanceTheLocalClock() {
+        var parser = new TextLogParser("");
+        var events = new java.util.ArrayList<ChainsawLoggingEvent>();
+        parser.accept("23:59:59.900 [main] INFO app.core - before", events);
+        parser.accept("2024-01-02T03:04:05+02:00 [main] WARN app.core - offset", events);
+        parser.accept("{\"__REALTIME_TIMESTAMP\":\"1704067200000000\",\"MESSAGE\":\"23:59:59 journal\"}", events);
+        var docker = "12:00:00 [main] INFO app.core - docker".getBytes(StandardCharsets.UTF_8);
+        var recorded = Instant.parse("2024-02-01T04:05:06Z");
+        parser.accept(docker, 0, docker.length, events, recorded);
+        String ambiguous = "Jan 01 00:00:00 host app[1]: no year or zone";
+        parser.accept(ambiguous, events);
+        parser.accept("00:00:00.100 [main] INFO app.core - after", events);
+        parser.finish(events);
+        assertEquals(6, events.size());
+        assertEquals(Instant.parse("2024-01-02T01:04:05Z"), events.get(1).m_timestamp);
+        assertEquals(Instant.parse("2024-01-01T00:00:00Z"), events.get(2).m_timestamp);
+        assertEquals(recorded, events.get(3).m_timestamp);
+        assertEquals(ambiguous, events.get(4).m_message);
+        assertEquals(ChainsawLoggingEvent.TimeOrigin.RECEIVED, events.get(4).timeOrigin);
+        assertEquals(events.getFirst().m_timestamp.plusMillis(200), events.getLast().m_timestamp);
+    }
+
+    @Test
+    public void midnightUsesOnlyMatchedLayoutRows() {
+        var layout = JavaLayout.compile(JavaLayout.Dialect.LOGBACK, "%d{HH:mm:ss.SSS} %p|%c|%m");
+        var parser = new TextLogParser("", layout);
+        var events = new java.util.ArrayList<ChainsawLoggingEvent>();
+        parser.accept("23:59:59.900 INFO|app.Api|before", events);
+        parser.finish(events);
+        parser.accept("12:00:00.000 malformed", events);
+        parser.accept("00:00:00.100 INFO|app.Api|after", events);
+        parser.finish(events);
+        assertEquals(3, events.size());
+        assertEquals("12:00:00.000 malformed", events.get(1).m_message);
+        assertEquals(events.getFirst().m_timestamp.plusMillis(200), events.getLast().m_timestamp);
+        var separate = new TextLogParser("", layout);
+        separate.accept("00:00:00.100 INFO|app.Api|separate", events);
+        separate.finish(events);
+        assertEquals(
+                events.get(2)
+                        .m_timestamp
+                        .atZone(ZoneId.systemDefault())
+                        .minusDays(1)
+                        .toInstant(),
+                events.getLast().m_timestamp);
+    }
+
+    @Test
+    public void clockOnlyMidnightInFileAndCommand() throws Exception {
+        Path path = folder.newFile("midnight.log").toPath();
+        Files.writeString(
+                path,
+                """
+                23:59:59.900 [main] INFO app.core - before
+                00:00:00.100 [main] INFO app.core - after
+                23:59:59.950 [main] INFO app.core - late
+                00:00:00.050 [main] INFO app.core - earlier
+                """);
+        for (var input : List.of(new TextLogSource(path, false, status::add), testCommand(path.toString()))) {
+            BlockingQueue<ChainsawLoggingEvent> events = new LinkedBlockingQueue<>();
+            input.addChainsawEventBatchListener(events::addAll);
+            start(input);
+            var first = events.poll(5, SECONDS);
+            assertNotNull(first);
+            for (long delta : new long[] {200, 50, 150}) {
+                var next = events.poll(5, SECONDS);
+                assertNotNull(next);
+                assertEquals(first.m_timestamp.plusMillis(delta), next.m_timestamp);
+                assertEquals(ChainsawLoggingEvent.TimeOrigin.LOCAL, next.timeOrigin);
+            }
+        }
+    }
+
+    @Test
     public void containerParsingKeepsServiceBoundariesAndRejectsAmbiguousLines() {
         var parser = new TextLogParser("");
         var events = new java.util.ArrayList<ChainsawLoggingEvent>();
