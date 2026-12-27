@@ -26,14 +26,14 @@ import org.apache.log4j.chainsaw.source.JavaLayoutConfiguration;
 import org.apache.log4j.chainsaw.source.TextLogSource;
 
 public final class LayoutPreview extends JPanel {
-    public static void configureDocker(Component parent, TextLogSource source) {
+    public static void configureLive(Component parent, TextLogSource source) {
         var preview = new LayoutPreview();
         String[] actions = {"Apply to new lines", "Cancel"};
         while (source.isRunning()) {
             int choice = JOptionPane.showOptionDialog(
                     parent,
                     preview,
-                    "Preview Docker log layout",
+                    "Preview log layout",
                     JOptionPane.DEFAULT_OPTION,
                     JOptionPane.PLAIN_MESSAGE,
                     null,
@@ -46,8 +46,7 @@ public final class LayoutPreview extends JPanel {
             }
             if (source.isRunning()) JOptionPane.showMessageDialog(parent, "Preview a matching sample first.");
         }
-        JOptionPane.showMessageDialog(
-                parent, "The stream has stopped. Reopen the container with a bookmark to specify a layout.");
+        JOptionPane.showMessageDialog(parent, "The source has stopped. Reopen it to apply a layout.");
     }
 
     final JComboBox<String> dialect = new JComboBox<>(new String[] {"Log4j 2", "Logback", "JSON Lines", "JSON paths"});
@@ -74,7 +73,8 @@ public final class LayoutPreview extends JPanel {
         JButton preview = new JButton("Preview");
         preview.addActionListener(e -> preview());
         options.add(preview, BorderLayout.EAST);
-        String help = "Paste sample lines below. Times without a date use today in the local time zone.";
+        String help =
+                "Paste sample lines below. For times without a date, Chainsaw starts with today in the local time zone.";
         JLabel hint = new JLabel(help);
         options.add(hint, BorderLayout.SOUTH);
         add(options, BorderLayout.NORTH);

@@ -82,10 +82,10 @@ final class SourceBar extends JPanel {
     void showSource(TextLogSource source) {
         location.putClientProperty("html.disable", Boolean.TRUE);
         location.setText(source.getSourceDescription());
-        if (source.isDocker()) {
+        if (source.isLive() && !source.isJournal()) {
             var layout = new JButton("Preview layout…");
-            layout.setToolTipText("No logger detected? Preview a sample and apply a layout to new Docker lines.");
-            layout.addActionListener(e -> LayoutPreview.configureDocker(this, source));
+            layout.setToolTipText("Preview a sample and apply a layout to new lines in this tab.");
+            layout.addActionListener(e -> LayoutPreview.configureLive(this, source));
             add(layout, BorderLayout.EAST);
         }
         location.setToolTipText(location.getText());
