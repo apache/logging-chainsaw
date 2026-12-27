@@ -221,6 +221,26 @@ public final class TextLogSource {
         return new TextLogSource(name, command, status, null, "Kubernetes");
     }
 
+    public interface KubernetesStreams {
+        void follow(ChainsawEventBatchListener listener, Consumer<String> state)
+                throws IOException, InterruptedException;
+    }
+
+    private KubernetesStreams streams;
+    private List<String> selection;
+
+    public static TextLogSource combinedKubernetes(
+            String name, List<String> identity, KubernetesStreams streams, Consumer<String> status) {
+        var source = kubernetes(name, null, status);
+        source.streams = streams;
+        source.selection = List.copyOf(identity);
+        return source;
+    }
+
+    public boolean isCombinedKubernetes() {
+        return streams != null;
+    }
+
     public boolean isKubernetes() {
         return "Kubernetes".equals(transport);
     }
@@ -291,6 +311,8 @@ public final class TextLogSource {
                             .normalize()
                             .equals(requested.file.toAbsolutePath().normalize());
         }
+        if (streams != null || requested.streams != null)
+            return (isRunning() || !started) && java.util.Objects.equals(selection, requested.selection);
         return (isRunning() || streamStatus.isEmpty())
                 && isJournal() == requested.isJournal()
                 && command.command().equals(requested.command.command());
@@ -331,14 +353,14 @@ public final class TextLogSource {
     }
 
     public boolean isLive() {
-        return follow || command != null;
+        return follow || command != null || streams != null;
     }
 
     public synchronized void start() {
         if (worker != null) {
             return;
         }
-        if (command != null) {
+        if (command != null || streams != null) {
             if (dockerPosition == null) dockerOutput = 0;
             streamStatus = isJournal() ? "SSH connecting" : transport + " running";
         }
@@ -356,7 +378,7 @@ public final class TextLogSource {
                 process.toHandle().destroyForcibly();
                 process = null;
             }
-            if (command != null) {
+            if (command != null || streams != null) {
                 streamStatus = transport + " stopped";
             }
             status.accept("Stopped " + getName());
@@ -367,6 +389,19 @@ public final class TextLogSource {
         boolean completed = false;
         String result = "Reading failed for " + getName();
         try {
+            if (streams != null) {
+                Thread owner = Thread.currentThread();
+                streams.follow(
+                        batch -> {
+                            if (worker == owner) {
+                                for (var listener : listeners) listener.receiveChainsawEventBatch(batch);
+                            }
+                        },
+                        this::readerStatus);
+                completed = true;
+                result = "Finished reading " + getName();
+                return;
+            }
             Lines lines = new Lines();
             if (xmlSnapshot) {
                 for (ChainsawLoggingEvent event :
@@ -418,7 +453,7 @@ public final class TextLogSource {
                 if (worker == Thread.currentThread()) {
                     worker = null;
                     process = null;
-                    if (command != null) {
+                    if (command != null || streams != null) {
                         streamStatus = transport + (completed ? " ended" : " failed");
                     }
                     status.accept(isDocker() && completed ? getStreamStatus() : result);

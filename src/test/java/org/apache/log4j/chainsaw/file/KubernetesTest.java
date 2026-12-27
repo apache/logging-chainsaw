@@ -61,9 +61,27 @@ public class KubernetesTest {
                 return;
             }
             if (!flags.contains("--namespace=shop")) System.exit(3);
+            if (flags.contains("pods") && flags.contains("--selector=app=checkout")) {
+                if (Files.exists(dir.resolve("rollout"))) System.out.println("api-2\tuid2\tweb");
+                else System.out.println("api-1\tuid1\tweb proxy");
+                return;
+            }
+            if (flags.contains("api-2") && flags.contains("--container=web")) {
+                System.out.println("INFO shop.Cart - replacement");
+                Thread.sleep(15000);
+                return;
+            }
             if (flags.contains("pods")) {
                 System.out.println("api-1\tweb proxy");
                 System.out.println("orders-2\tworker");
+                return;
+            }
+            if (flags.contains("orders-2") && flags.contains("--container=worker")) {
+                Files.writeString(
+                        dir.resolve("other"),
+                        Long.toString(ProcessHandle.current().pid()));
+                System.out.println("2026-01-01 11:00:00.001 [main] INFO shop.Orders - created");
+                Thread.sleep(15000);
                 return;
             }
             if (flags.equals(List.of(
@@ -78,7 +96,8 @@ public class KubernetesTest {
                         dir.resolve("pid"),
                         Long.toString(ProcessHandle.current().pid()));
                 System.err.println("private diagnostic");
-                System.out.println("ERROR shop.Cart - denied\n    at shop.Cart.pay(Cart.java:7)");
+                System.out.println(
+                        "2026-01-01 11:00:00.002 [main] ERROR shop.Cart - denied\n    at shop.Cart.pay(Cart.java:7)");
                 Thread.sleep(15000);
                 return;
             }
@@ -123,6 +142,57 @@ public class KubernetesTest {
                 Long.parseLong(Files.readString(home.getRoot().toPath().resolve("pid"))));
         if (process.isPresent()) process.get().onExit().get(3, TimeUnit.SECONDS);
         assertFalse(source.isRunning());
+    }
+
+    @Test
+    public void combinesIndependentReadersAndStopsBoth() throws Exception {
+        var kube = new Kubernetes(this::cli);
+        var api = new Kubernetes.Target("dev east@team", "shop", "api-1", "web");
+        var orders = new Kubernetes.Target("dev east@team", "shop", "orders-2", "worker");
+        var source = kube.stream(new Kubernetes.Group(List.of(api, orders)), s -> {});
+        var events = new LinkedBlockingQueue<ChainsawLoggingEvent>();
+        source.addChainsawEventBatchListener(events::addAll);
+        source.start();
+        try {
+            var messages = new java.util.HashMap<String, String>();
+            for (int i = 0; i < 2; i++) {
+                var event = events.poll(5, TimeUnit.SECONDS);
+                assertNotNull(event);
+                messages.put(
+                        event.getProperty("POD") + "/" + event.getProperty("CONTAINER"), event.getOriginalMessage());
+            }
+            assertTrue(messages.get("api-1/web").contains("Cart.java:7"));
+            assertTrue(messages.get("orders-2/worker").contains("created"));
+            assertTrue(
+                    source.matchesOpenSource(kube.stream(new Kubernetes.Group(List.of(orders, api)), s -> {}), false));
+        } finally {
+            source.shutdown();
+        }
+        for (String file : List.of("pid", "other")) {
+            var process = ProcessHandle.of(
+                    Long.parseLong(Files.readString(home.getRoot().toPath().resolve(file))));
+            if (process.isPresent()) process.get().onExit().get(3, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void followsReplacementByLabelWithoutReplayingExistingReaders() throws Exception {
+        var selection = new Kubernetes.ByLabel("dev east@team", "shop", "app=checkout", "web");
+        var source = new Kubernetes(this::cli, 200).stream(selection, s -> {});
+        var events = new LinkedBlockingQueue<ChainsawLoggingEvent>();
+        source.addChainsawEventBatchListener(events::addAll);
+        source.start();
+        try {
+            assertEquals("api-1", events.poll(5, TimeUnit.SECONDS).getProperty("POD"));
+            home.newFile("rollout");
+            assertEquals("api-2", events.poll(5, TimeUnit.SECONDS).getProperty("POD"));
+            var old = ProcessHandle.of(
+                    Long.parseLong(Files.readString(home.getRoot().toPath().resolve("pid"))));
+            if (old.isPresent()) old.get().onExit().get(3, TimeUnit.SECONDS);
+            assertNull(events.poll(900, TimeUnit.MILLISECONDS));
+        } finally {
+            source.shutdown();
+        }
     }
 
     @Test
