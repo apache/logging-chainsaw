@@ -286,7 +286,8 @@ public class JSortTable extends JTable implements MouseListener {
                                 case ChainsawConstants.LOG4J_MARKER_COL_NAME -> 42;
                                 case ChainsawConstants.LEVEL_COL_NAME -> 65;
                                 case ChainsawConstants.LOGGER_COL_NAME -> 80;
-                                case "SERVICE" -> 110;
+                                case "SERVICE", "POD" -> 110;
+                                case "CONTAINER" -> 80;
                                 default -> width;
                             };
                     int reduction =

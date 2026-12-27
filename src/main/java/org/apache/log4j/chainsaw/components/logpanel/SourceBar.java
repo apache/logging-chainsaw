@@ -82,7 +82,7 @@ final class SourceBar extends JPanel {
     void showSource(TextLogSource source) {
         location.putClientProperty("html.disable", Boolean.TRUE);
         location.setText(source.getSourceDescription());
-        if (source.isLive() && !source.isJournal()) {
+        if (source.isLive() && !source.isJournal() && !source.isCombinedKubernetes()) {
             var layout = new JButton("Preview layout…");
             layout.setToolTipText("Preview a sample and apply a layout to new lines in this tab.");
             layout.addActionListener(e -> LayoutPreview.configureLive(this, source));

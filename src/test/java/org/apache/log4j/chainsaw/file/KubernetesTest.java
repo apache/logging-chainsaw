@@ -196,6 +196,50 @@ public class KubernetesTest {
     }
 
     @Test
+    public void combinedTabOrdersByTimeAndFiltersByPod() throws Exception {
+        org.junit.Assume.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        var group = new Kubernetes.Group(List.of(
+                new Kubernetes.Target("dev east@team", "shop", "api-1", "web"),
+                new Kubernetes.Target("dev east@team", "shop", "orders-2", "worker")));
+        var source = new Kubernetes(this::cli).stream(group, s -> {});
+        var ref = new java.util.concurrent.atomic.AtomicReference<org.apache.log4j.chainsaw.logui.LogUI>();
+        String old = System.setProperty("user.home", home.getRoot().getAbsolutePath());
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                var ui = new org.apache.log4j.chainsaw.logui.LogUI(
+                        new org.apache.log4j.chainsaw.prefs.SettingsManager());
+                ref.set(ui);
+                ui.activateViewer();
+                ui.openRemoteLog(source);
+            });
+            var ui = ref.get();
+            await(() -> ui.getCurrentLogPanel().getFilteredEvents().size() == 2);
+            SwingUtilities.invokeAndWait(() -> {
+                var panel = ui.getCurrentLogPanel();
+                var table = FileSaveActionTest.findTable(panel, 2);
+                assertEquals(
+                        "orders-2", table.getValueAt(0, table.getColumnModel().getColumnIndex("POD")));
+                assertEquals("web", table.getValueAt(1, table.getColumnModel().getColumnIndex("CONTAINER")));
+                panel.setRefineFocusText("PROP.POD == 'api-1'");
+            });
+            await(() -> ui.getCurrentLogPanel().getFilteredEvents().size() == 1);
+            SwingUtilities.invokeAndWait(() -> assertEquals(
+                    "api-1",
+                    ui.getCurrentLogPanel()
+                            .getFilteredEvents()
+                            .getFirst()
+                            .getLoggingEvent()
+                            .getProperty("POD")));
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                source.shutdown();
+                if (ref.get() != null) ref.get().dispose();
+            });
+            System.setProperty("user.home", old);
+        }
+    }
+
+    @Test
     public void savesOnlyTheSelectedNamesAndRejectsBrokenBookmarks() throws Exception {
         Path root = home.getRoot().toPath();
         var library = new BookmarkLibrary(root);

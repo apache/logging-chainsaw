@@ -85,6 +85,8 @@ public class SortHeaderRenderer extends DefaultTableCellRenderer {
             setText(
                     switch (name) {
                         case "TIMESTAMP" -> "Time";
+                        case "POD" -> "Pod";
+                        case "CONTAINER" -> "Container";
                         case "SERVICE" -> "Service";
                         case "LOGGER" -> "Logger";
                         case "MESSAGE" -> "Message";

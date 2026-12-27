@@ -634,7 +634,10 @@ public class ChainsawCyclicBufferTableModel extends AbstractTableModel
                 ContextField field = contextColumns.get(columnIndex);
                 if (field != null) return field.display(event);
                 String column = columnNames.get(columnIndex);
-                if ("SERVICE".equals(column) || "SOURCE".equals(column)) {
+                if ("SERVICE".equals(column)
+                        || "SOURCE".equals(column)
+                        || "POD".equals(column)
+                        || "CONTAINER".equals(column)) {
                     return Objects.requireNonNullElse(event.getProperty(column), "");
                 }
                 //                if (columnIndex < columnNames.size()) {

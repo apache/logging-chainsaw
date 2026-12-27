@@ -121,7 +121,7 @@ public class FileSaveActionTest {
         }
     }
 
-    private static JTable findTable(Container parent, int rows) {
+    static JTable findTable(Container parent, int rows) {
         for (Component child : parent.getComponents()) {
             if (child instanceof JTable && ((JTable) child).getRowCount() == rows) return (JTable) child;
             if (child instanceof Container) {

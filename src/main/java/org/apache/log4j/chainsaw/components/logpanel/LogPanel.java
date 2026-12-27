@@ -2777,6 +2777,8 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             tableModel.addLoggerName(event.m_logger);
         }
         detectColumn("SERVICE", event.getProperty("SERVICE"));
+        detectColumn("POD", event.getProperty("POD"));
+        detectColumn("CONTAINER", event.getProperty("CONTAINER"));
         detectColumn("SOURCE", event.getProperty("SOURCE"));
         detectColumn("MARKER", event.getProperty("MARKER"));
         logTreePanel.serviceAdded(event.getProperty("SERVICE"));
@@ -2872,14 +2874,18 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
     public void showTimeline(ContextField field, String value, Runnable clear) {
         showContextColumn(field);
-        tableModel.enableTimeline();
-        searchModel.enableTimeline();
-        table.markTimeOrder();
-        searchTable.markTimeOrder();
+        orderByTime();
         sourceBar.showRequest(field.column() + " = " + (value.isEmpty() ? "(empty)" : value), () -> {
             clearEvents();
             clear.run();
         });
+    }
+
+    private void orderByTime() {
+        tableModel.enableTimeline();
+        searchModel.enableTimeline();
+        table.markTimeOrder();
+        searchTable.markTimeOrder();
     }
 
     public void showContextColumn(ContextField field) {
@@ -2935,6 +2941,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         if (input.isDocker() && Constants.SIMPLE_TIME_PATTERN.equals(logPanelPreferenceModel.getDateFormatPattern())) {
             logPanelPreferenceModel.setDateFormatPattern(LogPanelPreferenceModel.ISO8601);
         }
+        if (input.isCombinedKubernetes()) orderByTime();
         sourceBar.showSource(input);
         source.addChainsawEventBatchListener(this);
     }
