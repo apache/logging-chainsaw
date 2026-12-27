@@ -155,6 +155,23 @@ A bookmark stores the context, namespace, pod and container names. It uses
 the local kubectl configuration when reopened. If a rollout changes the
 pod name, select the replacement pod and save a new bookmark.
 
+### Combine Kubernetes logs in one tab
+
+Select a pod and container. Choose **Add to tab** for each container you want
+to follow. Check the list, then choose **Open logs** or **Bookmark and open…**.
+A combined tab follows up to eight containers in one namespace. It sorts events
+by their parsed timestamps and shows the pod and container on each row.
+Use `PROP.POD == 'orders-2'` or `PROP.CONTAINER == 'web'` in Refine.
+Each reader parses multiline messages independently.
+
+To follow replacements, start with an empty list. Select a pod and container,
+enable **Follow replacements by label**, and enter one label such as
+`app=checkout`. Chainsaw checks for running pods with that label and container
+name every ten seconds. The selected pod supplies the container name. Only
+matching pods contribute events. A bookmark saves the label and container
+instead of the current pod names. If more than eight containers match, use a
+narrower label. Close the tab to stop discovery and all its readers.
+
 ## Open Docker logs
 
 Make sure Chainsaw can find the Docker CLI on its PATH. Select **File →
