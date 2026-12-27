@@ -59,7 +59,13 @@ final class TextLogParser {
 
     record Header(ChainsawLoggingEventBuilder builder, int bodyOffset) {}
 
-    private final JavaLayout layout;
+    private JavaLayout layout;
+    private final StreamDate dates = new StreamDate();
+
+    void changeLayout(JavaLayout next, List<ChainsawLoggingEvent> output) {
+        finish(output);
+        layout = next;
+    }
 
     TextLogParser(String source) {
         this(source, null);
@@ -156,7 +162,7 @@ final class TextLogParser {
                 return;
             }
         }
-        Header header = layout == null ? header(line, recorded) : layout.match(line, recorded);
+        Header header = layout == null ? header(line, recorded) : layout.match(line, recorded, dates);
         boolean throwable = JavaStackTrace.isThrowable(line);
         if (header == null
                 && pending != null
@@ -444,11 +450,37 @@ final class TextLogParser {
                 : TimeOrigin.LOCAL;
     }
 
-    private static Instant timestamp(String value) {
+    /** Infer a day only across a midnight boundary. A late line must not advance the day twice. */
+    static final class StreamDate {
+        private LocalDate day;
+        private LocalTime previous;
+        private boolean rolledOver;
+
+        Instant resolve(LocalTime time, ZoneId zone) {
+            LocalDate today = LocalDate.now(zone);
+            if (day == null) day = today;
+            if (previous != null) {
+                if (previous.getHour() == 23 && time.getHour() == 0) {
+                    day = day.plusDays(1);
+                    rolledOver = true;
+                } else if (rolledOver && previous.getHour() == 0 && time.getHour() == 23) {
+                    return day.minusDays(1).atTime(time).atZone(zone).toInstant();
+                } else if (time.getHour() != 0) {
+                    rolledOver = false;
+                }
+            }
+            // A quiet live stream can skip the entire midnight window.
+            if (day.isBefore(today)) day = today;
+            previous = time;
+            return day.atTime(time).atZone(zone).toInstant();
+        }
+    }
+
+    private Instant timestamp(String value) {
         String iso = value.replace(',', '.').replace(' ', 'T');
         ZoneId zone = ZoneId.systemDefault();
         if (iso.charAt(2) == ':') {
-            return LocalTime.parse(iso).atDate(LocalDate.now(zone)).atZone(zone).toInstant();
+            return dates.resolve(LocalTime.parse(iso), zone);
         }
         if (timeOrigin(iso) == TimeOrigin.RECORDED) {
             return OffsetDateTime.parse(iso).toInstant();

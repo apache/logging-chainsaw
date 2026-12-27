@@ -550,7 +550,7 @@ public final class TextLogSource {
         private final List<ChainsawLoggingEvent> events = new ArrayList<>();
         private int observed = dockerOutput;
         private JavaLayout activeLayout = layout;
-        private TextLogParser parser = new TextLogParser("", activeLayout);
+        private final TextLogParser parser = new TextLogParser("", activeLayout);
         private boolean receivedLine;
         private String batchCursor;
         private final DockerPosition boundary = dockerPosition;
@@ -646,9 +646,8 @@ public final class TextLogSource {
             int before = events.size();
             JavaLayout selected = layout;
             if (selected != activeLayout) {
-                parser.finish(events);
+                parser.changeLayout(selected, events);
                 activeLayout = selected;
-                parser = new TextLogParser("", selected);
             }
             parser.accept(bytes, start, end, events, recorded);
             // The new header can finish the previous event while its own body is still pending.

@@ -190,7 +190,7 @@ public final class JavaLayout {
     /** Return the fields of a matched header, or null for a raw line. */
     public String preview(String line) {
         if (paths != null) return previewJson(line, this);
-        TextLogParser.Header header = match(line, null);
+        TextLogParser.Header header = match(line, null, new TextLogParser.StreamDate());
         if (header == null) return null;
         var event = header.builder().setMessage(line, header.bodyOffset()).create();
         DateTimeFormatter date =
@@ -202,21 +202,29 @@ public final class JavaLayout {
                 + "  " + event.getMessageBody();
     }
 
-    TextLogParser.Header match(String line, Instant recorded) {
+    TextLogParser.Header match(String line, Instant recorded, TextLogParser.StreamDate dates) {
         if (!line.startsWith(prefix)) return null;
         int offset = prefix.length();
+        LocalTime clock = null;
         var builder = new ChainsawLoggingEventBuilder().setTimestamp(recorded);
         try {
             for (Field field : fields) {
-                if (field.name.equals("message")) return new TextLogParser.Header(builder, offset);
+                if (field.name.equals("message")) {
+                    if (clock != null)
+                        builder.setTimestamp(dates.resolve(clock, ZoneId.systemDefault()), TimeOrigin.LOCAL);
+                    return new TextLogParser.Header(builder, offset);
+                }
                 int end;
                 if (field.date != null) {
                     var parsed = field.date.parse(line, new java.text.ParsePosition(offset));
-                    ZoneId zone = ZoneId.systemDefault();
-                    if (recorded == null || field.option.startsWith("yyyy")) {
-                        LocalDate day = field.option.startsWith("yyyy") ? LocalDate.from(parsed) : LocalDate.now(zone);
+                    if (field.option.startsWith("yyyy")) {
                         builder.setTimestamp(
-                                day.atTime(LocalTime.from(parsed)).atZone(zone).toInstant(), TimeOrigin.LOCAL);
+                                LocalDateTime.from(parsed)
+                                        .atZone(ZoneId.systemDefault())
+                                        .toInstant(),
+                                TimeOrigin.LOCAL);
+                    } else if (recorded == null) {
+                        clock = LocalTime.from(parsed);
                     }
                     end = offset + field.option.replace("'", "").length();
                 } else if (field.name.equals("level")) {
