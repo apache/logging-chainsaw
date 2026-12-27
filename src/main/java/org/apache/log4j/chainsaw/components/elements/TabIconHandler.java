@@ -19,12 +19,12 @@ package org.apache.log4j.chainsaw.components.elements;
 import javax.swing.*;
 import org.apache.log4j.chainsaw.EventCountListener;
 import org.apache.log4j.chainsaw.components.tabbedpane.ChainsawTabbedPane;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 
 public class TabIconHandler implements EventCountListener {
     private final java.awt.Component panel;
     private final ChainsawTabbedPane tabbedPane;
-    ImageIcon HAS_EVENTS = new ImageIcon(ChainsawIcons.INFO);
+    Icon HAS_EVENTS = ToolbarIcon.INFO;
 
     public TabIconHandler(java.awt.Component panel, ChainsawTabbedPane tabbedPane) {
         this.panel = panel;

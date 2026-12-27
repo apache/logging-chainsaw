@@ -24,7 +24,7 @@ import javax.swing.*;
 import javax.swing.event.HyperlinkEvent;
 import org.apache.log4j.chainsaw.JTextComponentFormatter;
 import org.apache.log4j.chainsaw.components.elements.SmallButton;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -74,7 +74,7 @@ public class WelcomePanel extends JPanel {
             setFloatable(false);
 
             JButton home = new SmallButton.Builder()
-                    .iconUrl(ChainsawIcons.ICON_HOME)
+                    .icon(ToolbarIcon.HOME)
                     .action(() -> {
                         cards.show(WelcomePanel.this, "start");
                         urlStack.clear();
@@ -87,7 +87,7 @@ public class WelcomePanel extends JPanel {
             addSeparator();
 
             previousButton = new SmallButton.Builder()
-                    .iconUrl(ChainsawIcons.ICON_BACK)
+                    .icon(ToolbarIcon.BACK)
                     .shortDescription("Back")
                     .disabled()
                     .action(() -> {

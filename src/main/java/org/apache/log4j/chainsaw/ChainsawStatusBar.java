@@ -21,7 +21,7 @@ import java.text.NumberFormat;
 import javax.swing.*;
 import javax.swing.border.Border;
 import org.apache.log4j.chainsaw.helper.SwingHelper;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 import org.apache.log4j.chainsaw.logui.LogUI;
 
 /**
@@ -37,7 +37,7 @@ public class ChainsawStatusBar extends JPanel {
     private final JLabel lineSelectionLabel = new JLabel("", SwingConstants.CENTER);
     private final JLabel eventCountLabel = new JLabel("", SwingConstants.CENTER);
     private final JLabel receivedEventLabel = new JLabel("", SwingConstants.CENTER);
-    private final Icon pausedIcon = new ImageIcon(ChainsawIcons.PAUSE);
+    private final Icon pausedIcon = ToolbarIcon.PAUSE;
     private final NumberFormat nf = NumberFormat.getNumberInstance();
     private final Border statusBarComponentBorder =
             BorderFactory.createLineBorder(statusMsg.getBackground().darker());

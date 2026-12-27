@@ -489,7 +489,7 @@ public class LogUI extends JFrame {
             }
         });
         preferencesFrame.setTitle("'Application-wide Preferences");
-        preferencesFrame.setIconImage(((ImageIcon) ChainsawIcons.ICON_PREFERENCES).getImage());
+        preferencesFrame.setIconImages(ChainsawIcons.APPLICATION_ICONS);
         preferencesFrame.getContentPane().add(applicationPreferenceModelPanel);
 
         preferencesFrame.setSize(750, 520);

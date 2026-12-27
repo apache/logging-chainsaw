@@ -23,7 +23,7 @@ import java.util.List;
 import javax.swing.*;
 import javax.swing.tree.*;
 import org.apache.log4j.chainsaw.helper.SwingHelper;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 
 /**
  * Some basic plumbing for Preference related dialogs.
@@ -67,7 +67,7 @@ public abstract class AbstractPreferencePanel extends JPanel {
         prefTree.setRootVisible(false);
 
         DefaultTreeCellRenderer renderer = new DefaultTreeCellRenderer();
-        renderer.setLeafIcon(ChainsawIcons.ICON_PREFERENCES);
+        renderer.setLeafIcon(ToolbarIcon.PREFERENCES);
         prefTree.setCellRenderer(renderer);
 
         final JScrollPane treeScroll = new JScrollPane(prefTree);

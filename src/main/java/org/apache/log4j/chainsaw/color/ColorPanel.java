@@ -35,7 +35,7 @@ import org.apache.log4j.chainsaw.ExpressionRuleContext;
 import org.apache.log4j.chainsaw.components.logpanel.LogPanel;
 import org.apache.log4j.chainsaw.filter.FilterModel;
 import org.apache.log4j.chainsaw.helper.SwingHelper;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 import org.apache.log4j.chainsaw.prefs.Settings;
 import org.apache.log4j.chainsaw.prefs.SettingsManager;
 import org.apache.log4j.rule.ColorRule;
@@ -461,10 +461,10 @@ public class ColorPanel extends JPanel {
         JPanel innerPanel = new JPanel();
         innerPanel.setLayout(new GridLayout(5, 1));
 
-        final JButton upButton = new JButton(ChainsawIcons.ICON_UP);
+        final JButton upButton = new JButton(ToolbarIcon.FIND_PREVIOUS);
         upButton.setToolTipText("Move selected rule up");
 
-        final JButton downButton = new JButton(ChainsawIcons.ICON_DOWN);
+        final JButton downButton = new JButton(ToolbarIcon.FIND_NEXT);
         downButton.setToolTipText("Move selected rule down");
         upButton.setEnabled(false);
         downButton.setEnabled(false);

@@ -20,7 +20,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import javax.swing.*;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 import org.apache.log4j.chainsaw.logui.LogUI;
 import org.apache.log4j.chainsaw.osx.OSXIntegration;
 import org.apache.log4j.chainsaw.source.JavaLayout;
@@ -62,7 +62,7 @@ public class FileMenu extends JMenu {
         this.bookmarks = bookmarks;
         setMnemonic(KeyEvent.VK_F);
 
-        loadLog4JAction = new AbstractAction("Open and Follow…", new ImageIcon(ChainsawIcons.FILE_OPEN)) {
+        loadLog4JAction = new AbstractAction("Open and Follow…", ToolbarIcon.OPEN) {
             public void actionPerformed(ActionEvent e) {
                 chooseFile(logUI, true, new JFileChooser());
             }
@@ -72,7 +72,7 @@ public class FileMenu extends JMenu {
                 KeyStroke.getKeyStroke(
                         KeyEvent.VK_O, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
         loadLog4JAction.putValue(Action.SHORT_DESCRIPTION, "Open a text log and follow new lines");
-        stopAction = new AbstractAction("Stop Reading", new ImageIcon(ChainsawIcons.ICON_STOP)) {
+        stopAction = new AbstractAction("Stop Reading", ToolbarIcon.STOP) {
             public void actionPerformed(ActionEvent e) {
                 logUI.stopReading();
             }

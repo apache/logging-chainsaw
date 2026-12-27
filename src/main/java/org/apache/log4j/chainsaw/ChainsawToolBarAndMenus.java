@@ -28,7 +28,6 @@ import org.apache.log4j.chainsaw.file.FileMenu;
 import org.apache.log4j.chainsaw.file.JournalBookmarksMenu;
 import org.apache.log4j.chainsaw.filter.FilterModel;
 import org.apache.log4j.chainsaw.help.HelpManager;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
 import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 import org.apache.log4j.chainsaw.logui.LogUI;
 import org.apache.log4j.chainsaw.osx.OSXIntegration;
@@ -178,7 +177,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
     }
 
     private Action createChangeModelAction() {
-        Action action = new AbstractAction("Use Cyclic", new ImageIcon(ChainsawIcons.REFRESH)) {
+        Action action = new AbstractAction("Use Cyclic", ToolbarIcon.CYCLIC) {
             public void actionPerformed(ActionEvent arg0) {
                 LogPanel logPanel = logui.getCurrentLogPanel();
                 logPanel.toggleCyclic();
@@ -208,7 +207,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
                 KeyStroke.getKeyStroke(
                         KeyEvent.VK_T,
                         Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK));
-        action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.WINDOW_ICON));
+        action.putValue(Action.SMALL_ICON, ToolbarIcon.TREE);
 
         return action;
     }
@@ -229,7 +228,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
                 Action.ACCELERATOR_KEY,
                 KeyStroke.getKeyStroke(
                         KeyEvent.VK_B, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
-        action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.SCROLL_TO_BOTTOM));
+        action.putValue(Action.SMALL_ICON, ToolbarIcon.BOTTOM);
 
         return action;
     }
@@ -363,7 +362,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
                 KeyStroke.getKeyStroke(
                         KeyEvent.VK_BACK_SPACE, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
         action.putValue(Action.SHORT_DESCRIPTION, "Removes all the events from the current view");
-        action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.DELETE));
+        action.putValue(Action.SMALL_ICON, ToolbarIcon.CLEAR);
 
         return action;
     }
@@ -499,13 +498,13 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
         action.putValue(Action.MNEMONIC_KEY, KeyEvent.VK_P);
         action.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke("F12"));
         action.putValue(Action.SHORT_DESCRIPTION, "Causes incoming events for this tab to be discarded");
-        action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.PAUSE));
+        action.putValue(Action.SMALL_ICON, ToolbarIcon.PAUSE);
 
         return action;
     }
 
     private Action createShowPreferencesAction() {
-        Action showPreferences = new AbstractAction("", ChainsawIcons.ICON_PREFERENCES) {
+        Action showPreferences = new AbstractAction("", ToolbarIcon.PREFERENCES) {
             public void actionPerformed(ActionEvent arg0) {
                 LogPanel logPanel = logui.getCurrentLogPanel();
 
@@ -527,7 +526,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
         dialog.setLocationRelativeTo(null);
         dialog.pack();
 
-        Action createExpressionPanel = new AbstractAction("", ChainsawIcons.ICON_HELP) {
+        Action createExpressionPanel = new AbstractAction("", ToolbarIcon.HELP) {
             public void actionPerformed(ActionEvent arg0) {
                 LogPanel.centerAndSetVisible(dialog);
             }
@@ -540,7 +539,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
     }
 
     private Action createShowColorPanelAction() {
-        Action showColorPanel = new AbstractAction("", ChainsawIcons.ICON_PREFERENCES) {
+        Action showColorPanel = new AbstractAction("", ToolbarIcon.PREFERENCES) {
             public void actionPerformed(ActionEvent arg0) {
                 LogPanel logPanel = logui.getCurrentLogPanel();
 
@@ -575,7 +574,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
                 KeyStroke.getKeyStroke(
                         KeyEvent.VK_D, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
         action.putValue(Action.SHORT_DESCRIPTION, "Hides/Shows the Detail Pane");
-        action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.INFO));
+        action.putValue(Action.SMALL_ICON, ToolbarIcon.INFO);
 
         return action;
     }
@@ -698,7 +697,7 @@ public class ChainsawToolBarAndMenus implements ChangeListener {
     }
 
     private Action createUndockAction() {
-        Action action = new AbstractAction("Undock", ChainsawIcons.ICON_UNDOCK) {
+        Action action = new AbstractAction("Undock", ToolbarIcon.UNDOCK) {
             public void actionPerformed(ActionEvent arg0) {
                 LogPanel logPanel = logui.getCurrentLogPanel();
 

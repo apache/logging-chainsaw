@@ -40,7 +40,7 @@ public class LevelIconFactory {
                 resourceURL = MetalLookAndFeel.class.getResource("icons/" + iconFileNames[i]);
             }
             if (resourceURL == null) {
-                iconMap.put(iconLabels[i], ChainsawIcons.ICON_DEBUG);
+                iconMap.put(iconLabels[i], ToolbarIcon.DEBUG);
             } else {
 
                 final ImageIcon icon = new ImageIcon(resourceURL);
@@ -53,8 +53,8 @@ public class LevelIconFactory {
             }
         }
         // reuse DEBUG icon for TRACE level
-        iconMap.put("TRACE", ChainsawIcons.ICON_DEBUG);
-        iconMap.put("DEBUG", ChainsawIcons.ICON_DEBUG);
+        iconMap.put("TRACE", ToolbarIcon.DEBUG);
+        iconMap.put("DEBUG", ToolbarIcon.DEBUG);
     }
 
     public static final LevelIconFactory getInstance() {

@@ -28,7 +28,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import org.apache.log4j.chainsaw.ChainsawConstants;
 import org.apache.log4j.chainsaw.JTextComponentFormatter;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEventBuilder;
 import org.apache.log4j.chainsaw.logevents.Level;
@@ -78,7 +78,7 @@ public final class LayoutEditorPane extends JPanel {
      * @return
      */
     private Action createCutAction() {
-        final Action action = new AbstractAction("Cut", ChainsawIcons.ICON_CUT) {
+        final Action action = new AbstractAction("Cut", ToolbarIcon.CUT) {
             public void actionPerformed(ActionEvent e) {
                 // TODO Auto-generated method stub
             }
@@ -93,7 +93,7 @@ public final class LayoutEditorPane extends JPanel {
      * @return
      */
     private Action createCopyAction() {
-        final Action action = new AbstractAction("Copy", ChainsawIcons.ICON_COPY) {
+        final Action action = new AbstractAction("Copy", ToolbarIcon.COPY) {
             public void actionPerformed(ActionEvent e) {
                 // TODO Auto-generated method stub
             }

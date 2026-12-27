@@ -46,6 +46,7 @@ import org.apache.log4j.chainsaw.filter.FilterModel;
 import org.apache.log4j.chainsaw.helper.SwingHelper;
 import org.apache.log4j.chainsaw.icons.ChainsawIcons;
 import org.apache.log4j.chainsaw.icons.LineIconFactory;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 import org.apache.log4j.chainsaw.layout.DefaultLayoutFactory;
 import org.apache.log4j.chainsaw.layout.EventDetailLayout;
 import org.apache.log4j.chainsaw.layout.LayoutEditorPane;
@@ -237,7 +238,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         ColumnNameKeywordMapper columnNameKeywordMapper = new ColumnNameKeywordMapper();
 
         logPanelPreferencesFrame.setTitle("'" + identifier + "' Log Panel Preferences");
-        logPanelPreferencesFrame.setIconImage(((ImageIcon) ChainsawIcons.ICON_PREFERENCES).getImage());
+        logPanelPreferencesFrame.setIconImages(ChainsawIcons.APPLICATION_ICONS);
         logPanelPreferencesFrame.getContentPane().add(new JScrollPane(logPanelPreferencePanel));
 
         logPanelPreferencesFrame.setSize(740, 520);
@@ -262,9 +263,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         undockedFrame = new JFrame(identifier);
         undockedFrame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
 
-        if (ChainsawIcons.UNDOCKED_ICON != null) {
-            undockedFrame.setIconImage(new ImageIcon(ChainsawIcons.UNDOCKED_ICON).getImage());
-        }
+        undockedFrame.setIconImages(ChainsawIcons.APPLICATION_ICONS);
 
         externalPanel = new DockablePanel();
         externalPanel.setLayout(new BorderLayout());
@@ -318,13 +317,13 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         final JCheckBoxMenuItem menuItemLoggerTree = new JCheckBoxMenuItem("Show Logger Tree");
         menuItemLoggerTree.addActionListener(
                 e -> logPanelPreferenceModel.setLogTreePanelVisible(menuItemLoggerTree.isSelected()));
-        menuItemLoggerTree.setIcon(new ImageIcon(ChainsawIcons.WINDOW_ICON));
+        menuItemLoggerTree.setIcon(ToolbarIcon.TREE);
 
         final JCheckBoxMenuItem menuItemToggleDetails = new JCheckBoxMenuItem("Show Detail Pane");
         menuItemToggleDetails.addActionListener(
                 e -> logPanelPreferenceModel.setDetailPaneVisible(menuItemToggleDetails.isSelected()));
 
-        menuItemToggleDetails.setIcon(new ImageIcon(ChainsawIcons.INFO));
+        menuItemToggleDetails.setIcon(ToolbarIcon.INFO);
 
         /*
          * add preferencemodel listeners
@@ -604,7 +603,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
          * Color rule frame and panel
          */
         colorFrame.setTitle("'" + identifier + "' color settings");
-        colorFrame.setIconImage(((ImageIcon) ChainsawIcons.ICON_PREFERENCES).getImage());
+        colorFrame.setIconImages(ChainsawIcons.APPLICATION_ICONS);
 
         allColorizers.put(identifier, currentColorizer);
         colorPanel = new ColorPanel(settingsManager, globalColorizer, filterModel, allColorizers, this);
@@ -1015,7 +1014,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             }
         };
 
-        Action editDetailAction = new AbstractAction("Edit...", new ImageIcon(ChainsawIcons.ICON_EDIT)) {
+        Action editDetailAction = new AbstractAction("Edit...", ToolbarIcon.EDIT) {
             public void actionPerformed(ActionEvent e) {
                 layoutEditorPane.setConversionPattern(getDetailPaneConversionPattern());
                 layoutEditorPane.setDatetimeFormatter(getDetailPaneDatetimeFormat());
@@ -1147,7 +1146,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         class ColorPanel extends JMenuItem {
             public ColorPanel() {
                 super("Color settings...");
-                setIcon(ChainsawIcons.ICON_PREFERENCES);
+                setIcon(ToolbarIcon.PREFERENCES);
                 addActionListener(evt -> showColorPreferences());
             }
         }
@@ -1155,7 +1154,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         class LogPanelPreferences extends JMenuItem {
             public LogPanelPreferences() {
                 super("Tab Preferences...");
-                setIcon(ChainsawIcons.ICON_PREFERENCES);
+                setIcon(ToolbarIcon.PREFERENCES);
                 addActionListener(evt -> showPreferences());
             }
         }
@@ -1319,7 +1318,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 }
             }
         };
-        dockingAction.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.UNDOCK));
+        dockingAction.putValue(Action.SMALL_ICON, ToolbarIcon.UNDOCK);
         menuItemToggleDock.setAction(dockingAction);
 
         /*
@@ -2154,7 +2153,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         undockedFrame.setVisible(true);
         dockingAction.putValue(Action.NAME, "Dock");
-        dockingAction.putValue(Action.SMALL_ICON, ChainsawIcons.ICON_DOCK);
+        dockingAction.putValue(Action.SMALL_ICON, ToolbarIcon.DOCK);
         if (row > -1) {
             EventQueue.invokeLater(() -> table.scrollToRow(row));
         }
@@ -2407,7 +2406,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         dockPauseAction.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke("F12"));
         dockPauseAction.putValue(
                 Action.SHORT_DESCRIPTION, "Halts the display, while still allowing events to stream in the background");
-        dockPauseAction.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.PAUSE));
+        dockPauseAction.putValue(Action.SMALL_ICON, ToolbarIcon.PAUSE);
 
         final SmallToggleButton dockPauseButton = new SmallToggleButton(dockPauseAction);
         dockPauseButton.setText("");
@@ -2425,7 +2424,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         SmallButton showDockButton = new SmallButton.Builder()
                 .action(this::showPreferences)
                 .shortDescription("Define preferences...")
-                .smallIconUrl(ChainsawIcons.PREFERENCES)
+                .icon(ToolbarIcon.PREFERENCES)
                 .build();
 
         toolbar.add(showDockButton);
@@ -2444,7 +2443,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 KeyStroke.getKeyStroke(
                         KeyEvent.VK_T,
                         Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK));
-        dockToggleLogTreeAction.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.WINDOW_ICON));
+        dockToggleLogTreeAction.putValue(Action.SMALL_ICON, ToolbarIcon.TREE);
 
         final SmallToggleButton toggleLogTreeButton = new SmallToggleButton(dockToggleLogTreeAction);
         logPanelPreferenceModel.addEventListener(evt -> {
@@ -2463,7 +2462,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
             }
         };
 
-        undockedClearAction.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.DELETE));
+        undockedClearAction.putValue(Action.SMALL_ICON, ToolbarIcon.CLEAR);
         undockedClearAction.putValue(Action.SHORT_DESCRIPTION, "Removes all the events from the current view");
 
         final SmallButton dockClearButton = new SmallButton(undockedClearAction);
@@ -2488,7 +2487,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
         dockToggleScrollToBottomAction.putValue(Action.SHORT_DESCRIPTION, "Toggles Scroll to Bottom");
         dockToggleScrollToBottomAction.putValue("enabled", Boolean.TRUE);
-        dockToggleScrollToBottomAction.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.SCROLL_TO_BOTTOM));
+        dockToggleScrollToBottomAction.putValue(Action.SMALL_ICON, ToolbarIcon.BOTTOM);
 
         final SmallToggleButton toggleScrollToBottomButton = new SmallToggleButton(dockToggleScrollToBottomAction);
 
@@ -2520,7 +2519,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
                 findNext();
             }
         });
-        Action redockAction = new AbstractAction("", ChainsawIcons.ICON_DOCK) {
+        Action redockAction = new AbstractAction("", ToolbarIcon.DOCK) {
             public void actionPerformed(ActionEvent arg0) {
                 dock();
             }
@@ -2655,7 +2654,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
         add(nameTreeAndMainPanelSplit, BorderLayout.CENTER);
         externalPanel.setDocked(true);
         dockingAction.putValue(Action.NAME, "Undock");
-        dockingAction.putValue(Action.SMALL_ICON, ChainsawIcons.ICON_UNDOCK);
+        dockingAction.putValue(Action.SMALL_ICON, ToolbarIcon.UNDOCK);
         if (row > -1) {
             EventQueue.invokeLater(() -> table.scrollToRow(row));
         }
@@ -3637,7 +3636,7 @@ public class LogPanel extends DockablePanel implements ChainsawEventBatchListene
 
     class ToggleToolTips extends JCheckBoxMenuItem {
         public ToggleToolTips() {
-            super("Show ToolTips", new ImageIcon(ChainsawIcons.TOOL_TIP));
+            super("Show ToolTips", ToolbarIcon.HELP);
             addActionListener(evt -> logPanelPreferenceModel.setToolTipsVisible(isSelected()));
         }
     }

@@ -27,7 +27,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 import javax.swing.*;
 import org.apache.log4j.chainsaw.LoggingEventWrapper;
-import org.apache.log4j.chainsaw.icons.ChainsawIcons;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
 import org.apache.log4j.chainsaw.logui.LogUI;
 import org.apache.logging.log4j.LogManager;
@@ -65,7 +65,7 @@ class FileSaveAction extends AbstractAction {
                         KeyEvent.VK_S, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
         putValue(Action.MNEMONIC_KEY, KeyEvent.VK_S);
         putValue(Action.SHORT_DESCRIPTION, "Saves displayed events for the current tab");
-        putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.FILE_SAVE_AS));
+        putValue(Action.SMALL_ICON, ToolbarIcon.SAVE);
         this.parent = parent;
     }
 

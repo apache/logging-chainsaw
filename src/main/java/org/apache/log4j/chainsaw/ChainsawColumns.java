@@ -51,7 +51,7 @@ public class ChainsawColumns {
 
     static {
         CURSOR_FOCUS_ON = Toolkit.getDefaultToolkit()
-                .createCustomCursor(new ImageIcon(ChainsawIcons.WINDOW_ICON).getImage(), new Point(3, 3), "FocusOn");
+                .createCustomCursor(ChainsawIcons.FOCUS_ON_ICON, new Point(10, 10), "FocusOn");
     }
 
     private ChainsawColumns() {}

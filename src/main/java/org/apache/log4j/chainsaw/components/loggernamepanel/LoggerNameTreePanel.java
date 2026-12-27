@@ -35,6 +35,7 @@ import org.apache.log4j.chainsaw.components.logpanel.LogPanelPreferenceModel;
 import org.apache.log4j.chainsaw.filter.FilterModel;
 import org.apache.log4j.chainsaw.icons.ChainsawIcons;
 import org.apache.log4j.chainsaw.icons.LineIconFactory;
+import org.apache.log4j.chainsaw.icons.ToolbarIcon;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
 import org.apache.log4j.rule.AbstractRule;
 import org.apache.log4j.rule.ColorRule;
@@ -783,7 +784,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
 
         action.putValue(Action.NAME, "Edit filters/colors");
         action.putValue(Action.SHORT_DESCRIPTION, "Allows you to specify filters and coloring for this Logger");
-        action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.ICON_EDIT));
+        action.putValue(Action.SMALL_ICON, ToolbarIcon.EDIT);
         action.setEnabled(false);
 
         return action;
@@ -982,7 +983,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
 
         action.putValue(Action.NAME, "Focus");
         action.putValue(Action.SHORT_DESCRIPTION, "Show only the selected logger and its descendants");
-        action.putValue(Action.SMALL_ICON, new ImageIcon(ChainsawIcons.WINDOW_ICON));
+        action.putValue(Action.SMALL_ICON, ToolbarIcon.ZOOM_IN);
 
         action.setEnabled(false);
 
@@ -1042,7 +1043,7 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
     }
 
     private Action createIgnoreAction() {
-        Action action = new AbstractAction("Ignore this Logger", new ImageIcon(ChainsawIcons.ICON_COLLAPSE)) {
+        Action action = new AbstractAction("Ignore this Logger", ToolbarIcon.ZOOM_OUT) {
             @Override
             public void actionPerformed(ActionEvent e) {
                 String selectedLoggerName = getCurrentlySelectedLoggerName();
@@ -1548,10 +1549,10 @@ public final class LoggerNameTreePanel extends JPanel implements LoggerNameListe
     }
 
     private final class MouseKeyIconListener extends MouseMotionAdapter implements MouseMotionListener {
-        Cursor focusOnCursor = Toolkit.getDefaultToolkit()
-                .createCustomCursor(ChainsawIcons.FOCUS_ON_ICON.getImage(), new Point(10, 10), "");
-        Cursor ignoreCursor = Toolkit.getDefaultToolkit()
-                .createCustomCursor(ChainsawIcons.IGNORE_ICON.getImage(), new Point(10, 10), "");
+        Cursor focusOnCursor =
+                Toolkit.getDefaultToolkit().createCustomCursor(ChainsawIcons.FOCUS_ON_ICON, new Point(10, 10), "");
+        Cursor ignoreCursor =
+                Toolkit.getDefaultToolkit().createCustomCursor(ChainsawIcons.IGNORE_ICON, new Point(10, 10), "");
 
         /* (non-Javadoc)
          * @see java.awt.event.MouseMotionListener#mouseMoved(java.awt.event.MouseEvent)
