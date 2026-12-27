@@ -129,7 +129,7 @@
     <minimalJavaBuildVersion>[21,)</minimalJavaBuildVersion>
     <ChainsawReleaseManager>Robert Middleton</ChainsawReleaseManager>
     <maven.compiler.source>21</maven.compiler.source>
-    <log4j.version>2.22.0</log4j.version>
+    <log4j.version>2.25.6</log4j.version>
     <dependency.locations.enabled>false</dependency.locations.enabled>
     <ChainsawReleaseVersion>2.1.0</ChainsawReleaseVersion>
     <ChainsawReleaseKey>B095DD52</ChainsawReleaseKey>
