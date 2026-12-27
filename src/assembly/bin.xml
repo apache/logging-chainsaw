@@ -32,7 +32,6 @@
 		<fileSet>
 			<includes>
 				<include>LICENSE</include>
-				<include>NOTICE</include>
 				<include>build.xml</include>
 				<include>pom.xml</include>
 				<include>src/**</include>
@@ -47,4 +46,10 @@
 		</fileSet>
 	</fileSets>
 
+  <files>
+    <file>
+      <source>src/assembly/NOTICE</source>
+      <outputDirectory>/</outputDirectory>
+    </file>
+  </files>
 </assembly>

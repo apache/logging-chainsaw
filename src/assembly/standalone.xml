@@ -28,7 +28,6 @@
       <outputDirectory>/</outputDirectory>
       <includes>
         <include>LICENSE</include>
-        <include>NOTICE</include>
         <include>HOWTOBUILD.txt</include>
       </includes>
     </fileSet>
@@ -44,4 +43,10 @@
       <outputDirectory>repo</outputDirectory>
     </fileSet>
   </fileSets>
+  <files>
+    <file>
+      <source>src/assembly/NOTICE</source>
+      <outputDirectory>/</outputDirectory>
+    </file>
+  </files>
 </assembly>
