@@ -48,12 +48,12 @@ public final class JournalBookmarksMenu extends JMenu {
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         var picker = new KubernetesPicker(kube);
         picker.open.addActionListener(e -> {
-            var target = picker.selected();
+            var target = picker.selection();
             dialog.dispose();
             connectKubernetes(target, null);
         });
         picker.save.addActionListener(e -> {
-            var target = picker.selected();
+            var target = picker.selection();
             String name = JOptionPane.showInputDialog(
                     dialog, "Bookmark name", "Bookmark Kubernetes logs", JOptionPane.PLAIN_MESSAGE);
             if (name == null) return;

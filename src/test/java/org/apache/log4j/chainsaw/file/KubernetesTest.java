@@ -304,7 +304,29 @@ public class KubernetesTest {
                 assertEquals(new Kubernetes.Target("dev east@team", "shop", "api-1", "proxy"), picker.selected());
                 picker.pods.setSelectedIndex(1);
                 assertEquals("worker", picker.selected().container());
+                picker.labelMode.doClick();
+                assertFalse(picker.open.isEnabled());
+                picker.labelFilter.setText("app=checkout");
+                assertTrue(picker.open.isEnabled());
+                assertEquals(
+                        new Kubernetes.ByLabel("dev east@team", "shop", "app=checkout", "worker"), picker.selection());
+                picker.labelMode.doClick();
+                picker.addToTab.doClick();
+                picker.pods.setSelectedIndex(0);
+                picker.addToTab.doClick();
+                var group = new Kubernetes.Group(List.of(
+                        new Kubernetes.Target("dev east@team", "shop", "api-1", "web"),
+                        new Kubernetes.Target("dev east@team", "shop", "orders-2", "worker")));
+                assertEquals(group, picker.selection());
+                var library = new BookmarkLibrary(home.getRoot().toPath());
+                try {
+                    library.addKubernetes("Checkout", picker.selection());
+                    assertEquals(group, library.entries().getFirst().kubernetes);
+                } catch (java.io.IOException e) {
+                    throw new AssertionError(e);
+                }
                 picker.namespaces.getEditor().setItem("billing");
+                assertNull(picker.selection());
                 assertFalse(picker.open.isEnabled());
                 assertNull(picker.selected());
             });
