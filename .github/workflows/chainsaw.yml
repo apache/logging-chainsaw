@@ -69,3 +69,22 @@ jobs:
 #        with:
 #          name: chainsaw.dmg
 #          path: target/*.dmg
+
+  windows-launcher:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build the portable ZIP
+        run: mvn -B clean package -Ppackaging -DskipTests
+      - name: Verify the packaged Windows application
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./src/test/windows.ps1
