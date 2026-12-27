@@ -36,6 +36,18 @@ public enum ToolbarIcon implements Icon {
     TREE("Logger tree"),
     BOTTOM("Scroll to bottom"),
     PREFERENCES("Tab preferences"),
+    SAVE("Save as"),
+    DOCK("Dock"),
+    INFO("Information"),
+    HELP("Help"),
+    EDIT("Edit"),
+    CUT("Cut"),
+    COPY("Copy"),
+    HOME("Home"),
+    BACK("Back"),
+    ZOOM_IN("Focus"),
+    ZOOM_OUT("Ignore"),
+    DEBUG("Debug"),
     CLEAR("Clear events");
 
     private final String label;
@@ -146,6 +158,65 @@ public enum ToolbarIcon implements Icon {
                     g.drawLine(3, 14, 11, 14);
                     g.drawOval(11, 12, 4, 4);
                     g.drawLine(15, 14, 17, 14);
+                    break;
+                case SAVE:
+                    line(g, 3, 3, 14, 3, 17, 6, 17, 17, 3, 17, 3, 3);
+                    line(g, 6, 3, 6, 8, 13, 8, 13, 3);
+                    line(g, 6, 17, 6, 12, 14, 12, 14, 17);
+                    break;
+                case DOCK:
+                    line(g, 9, 5, 3, 5, 3, 17, 15, 17, 15, 11);
+                    line(g, 8, 7, 8, 12, 13, 12);
+                    g.drawLine(17, 3, 8, 12);
+                    break;
+                case DEBUG:
+                    g.drawRoundRect(6, 5, 8, 12, 7, 7);
+                    line(g, 7, 2, 9, 5);
+                    line(g, 13, 2, 11, 5);
+                    for (int i = 8; i <= 14; i += 3) {
+                        g.drawLine(3, i, 6, i);
+                        g.drawLine(14, i, 17, i);
+                    }
+                    break;
+                case INFO:
+                    g.drawOval(2, 2, 16, 16);
+                    g.fillOval(9, 5, 2, 2);
+                    g.drawLine(10, 9, 10, 14);
+                    break;
+                case HELP:
+                    g.drawOval(2, 2, 16, 16);
+                    g.drawArc(7, 5, 6, 5, -90, 270);
+                    g.drawLine(10, 10, 10, 11);
+                    g.fillOval(9, 13, 2, 2);
+                    break;
+                case EDIT:
+                    line(g, 3, 17, 4, 12, 14, 2, 18, 6, 8, 16, 3, 17);
+                    line(g, 11, 5, 15, 9);
+                    break;
+                case CUT:
+                    g.drawOval(2, 12, 5, 5);
+                    g.drawOval(13, 12, 5, 5);
+                    g.drawLine(6, 13, 16, 3);
+                    g.drawLine(14, 13, 4, 3);
+                    break;
+                case COPY:
+                    g.drawRoundRect(7, 7, 10, 11, 2, 2);
+                    line(g, 4, 13, 3, 13, 3, 2, 13, 2, 13, 4);
+                    break;
+                case HOME:
+                    line(g, 2, 9, 10, 2, 18, 9);
+                    line(g, 4, 8, 4, 17, 8, 17, 8, 12, 12, 12, 12, 17, 16, 17, 16, 8);
+                    break;
+                case BACK:
+                    line(g, 9, 4, 3, 10, 9, 16);
+                    g.drawLine(3, 10, 17, 10);
+                    break;
+                case ZOOM_IN:
+                case ZOOM_OUT:
+                    g.drawOval(2, 2, 12, 12);
+                    g.drawLine(13, 13, 18, 18);
+                    g.drawLine(5, 8, 11, 8);
+                    if (this == ZOOM_IN) g.drawLine(8, 5, 8, 11);
                     break;
                 case CLEAR:
                     g.drawLine(3, 5, 17, 5);
