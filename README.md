@@ -215,13 +215,20 @@ each line with its parsed fields. For example, try this pattern.
 
 The pattern must include a time, level, logger and final message. Separate
 fields with literals. Use `HH:mm:ss`, optionally with milliseconds and a
-`yyyy-MM-dd` prefix. Times use the local zone and default to today if the
-date is absent. Use `%%` for a literal percent sign. Abbreviated logger
+`yyyy-MM-dd` prefix. Times use the local zone. Use `%%` for a literal percent sign. Abbreviated logger
 names and unsupported converters cause a preview error.
 
+For clock-only Java logs, automatic detection and pasted patterns start with
+today in the local time zone. A change from 23:xx to 00:xx advances the
+inferred date by one day. During that first hour, late 23:xx lines keep the
+previous date. A clock alone cannot establish the date of an archived log.
+Docker recording timestamps take precedence over a clock without a date.
+
 Once a header matches, choose **Open File…**, **Follow File…** or
-**Stream over SSH…**. Only this source uses the pattern. To reset a live
-source, select its tab and choose **File → Use Automatic Detection for New
+**Stream over SSH…**. Only this source uses the pattern. If automatic detection
+misses a header, choose **Preview layout…** on a followed file, plain SSH
+stream or Docker tab. Paste a pattern and sample lines, then preview and
+apply the layout to new lines. To reset a live source, select its tab and choose **File → Use Automatic Detection for New
 Lines**. Previous rows keep their original interpretation.
 
 ## Read java.util.logging text
