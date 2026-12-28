@@ -43,6 +43,7 @@ unzip -q "$1" -d "$work/source"
 source_dir="$work/source/$name"
 [ "$(ls -A "$work/source")" = "$name" ] || fail "Expected a single $name directory."
 for file in pom.xml .mvn/jvm.config LICENSE NOTICE README.md HOWTOBUILD.txt start.sh spotbugs-exclude.xml \
+    docs/examples/checkout.log docs/examples/payments.log docs/images/checkout.png docs/images/trace.png \
     src/main/java/org/apache/log4j/chainsaw/ChainsawStarter.java src/main/filtered/chainsaw-build.properties \
     src/main/resources/logo.icns src/test/packaging.sh src/test/resources/org/apache/log4j/chainsaw/source/logback.log; do
     cmp "$file" "$source_dir/$file" || fail "Check $file in the source ZIP."

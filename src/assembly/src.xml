@@ -30,6 +30,10 @@
         <include>LICENSE</include>
         <include>NOTICE</include>
         <include>README.md</include>
+        <include>docs/examples/checkout.log</include>
+        <include>docs/examples/payments.log</include>
+        <include>docs/images/checkout.png</include>
+        <include>docs/images/trace.png</include>
         <include>pom.xml</include>
         <include>spotbugs-exclude.xml</include>
         <include>src/**</include>
