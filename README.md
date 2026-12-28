@@ -23,6 +23,8 @@ stack traces without leaving the viewer.
 
 [Run from source](#run-from-source) · [Open a log](#open-a-log) · [Save an investigation](#save-and-reopen-an-investigation)
 
+[Investigate a failure during a rollout](#investigate-a-failure-during-a-rollout) · Kubernetes replicas and a VM log
+
 ## Trace a failed order across two logs
 
 1. Select **Open snapshot** and open [payments.log](docs/examples/payments.log).
@@ -119,6 +121,59 @@ Search by name, host or path. Click a source to open it. Click its star to
 show it under **Favourites** and in the **Bookmarks** menu. Use **… → Move to
 folder…** to select a folder or type a new name. Removing a bookmark leaves
 the log file intact.
+
+## Investigate a failure during a rollout
+
+A checkout request fails intermittently after a deployment. You can reproduce
+it, but you don't know which replica handled it. Open one tab for the replicas
+and send the request again. You can leave Filebeat and Logstash running as usual.
+
+### Which pod handled the request?
+
+In this example, the pods in the `shop` namespace have the label
+`app=checkout`. Each pod runs an application container named `web`.
+You need [kubectl and permission to read pod logs](#follow-kubernetes-logs).
+
+1. Open a new tab and choose **Kubernetes**. Select the context, enter
+   `shop` under **Namespace** and choose **List pods**.
+2. Select one checkout pod and its `web` container. Leave the **Add to tab**
+   list empty. Select **Follow replacements by label** and enter `app=checkout`.
+3. Choose **Bookmark and open…**. Name the bookmark **Checkout replicas**.
+   Reopen it after a deployment to follow the current replicas by label.
+4. Reproduce the failure. Enter `LEVEL >= ERROR` in **Refine**. Read the
+   **Pod** and **Container** columns on the error row.
+5. If the pod is `checkout-2`, **replace** the level filter with
+   `PROP.POD == 'checkout-2'` to see the events leading up to the error.
+   Use the actual pod name. Select the error and open **Stack trace** to
+   inspect the Java exception.
+
+To compare a specific pair of pods instead, use
+[Add to tab](#combine-kubernetes-logs-in-one-tab). Label discovery runs
+every ten seconds and supports up to eight matching containers. A short-lived
+pod can disappear between checks. Use your central logs to look for events
+you missed.
+
+### Did the payment service receive the request?
+
+Suppose payments runs on a VM and Filebeat forwards its log to Logstash.
+If you have [SSH access](#follow-a-linux-source-over-ssh) and permission to
+read the file, open another tab in the same window. Choose **SSH**, enter
+the host, select **Log file**, enter `/var/log/payments/application.log`
+and choose **Follow**. Open both sources before you reproduce the failure.
+
+If both applications log the same `trace.id`, select the checkout error
+and choose [Trace request](#trace-a-request-across-sources). Look for a
+payment retry or timeout before the checkout error. An absent payment
+event alone cannot prove that the request never arrived. Chainsaw can only
+match events it has read and retained.
+
+### When to use Kibana
+
+Use Kibana to search yesterday's failures across the fleet, to query fields
+added during ingestion, or when you only have access to indexed logs.
+Chainsaw reads the container output and the VM file directly. It can show
+a stack trace as the failure happens, even if forwarding has stopped.
+It cannot recover fields that exist only in the index.
 
 ## Follow a Linux source over SSH
 
