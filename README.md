@@ -21,6 +21,29 @@ Apache Chainsaw is a desktop log viewer. Open a local file, follow a remote
 log over SSH or read Docker or Kubernetes container output. Filter events and inspect Java
 stack traces without leaving the viewer.
 
+[Run from source](#run-from-source) · [Open a log](#open-a-log) · [Save an investigation](#save-and-reopen-an-investigation)
+
+## Trace a failed order across two logs
+
+1. Select **Open snapshot** and open [payments.log](docs/examples/payments.log).
+2. Open a new tab and repeat the step with [checkout.log](docs/examples/checkout.log).
+3. Select **Order 1042 failed**. The summary shows a payment error.
+
+![Checkout reports a payment error for order 1042 among unrelated orders.](docs/images/checkout.png)
+
+Click **Trace request**. Both services recorded `trace.id` as `cart-1042`.
+Chainsaw shows the nine matching events in time order in a new tab.
+The original tabs still show the other orders.
+
+Select **Authorization timed out** and click **Stack trace**.
+The payment service retried the request before checkout reported the failure.
+The first stack frame points to `Gateway.java:84`.
+
+![The request tab shows the retry, the timeout and the Java stack trace.](docs/images/trace.png)
+
+With live sources, the tab also shows new events with the same key and value.
+See [Trace a request across sources](#trace-a-request-across-sources) for supported keys.
+
 ## Run from source
 
 Use JDK 21 and Maven. Run `mvn -version` in the repository root and check
