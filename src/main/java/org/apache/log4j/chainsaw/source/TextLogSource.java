@@ -32,8 +32,9 @@ import org.apache.log4j.chainsaw.ChainsawEventBatchListener;
 import org.apache.log4j.chainsaw.logevents.ChainsawLoggingEvent;
 import org.apache.log4j.xml.XMLDecoder;
 
-/** A single tab with a local text file or the standard output of an SSH command. */
+/** A single tab with a local text file or the standard output of a command. */
 public final class TextLogSource {
+    private static final String LOCAL = "Local";
     private String name;
     private final String transport;
     private final List<ChainsawEventBatchListener> listeners = new ArrayList<>();
@@ -206,6 +207,32 @@ public final class TextLogSource {
         return new TextLogSource(label, connection.apply(command), status, journal ? connection : null);
     }
 
+    /** Run a shell command on this computer. */
+    public static TextLogSource local(String label, String command, boolean journal, Consumer<String> status) {
+        return new TextLogSource(
+                label, localCommand(command), status, journal ? TextLogSource::localCommand : null, LOCAL);
+    }
+
+    public static ProcessBuilder localCommand(String command) {
+        if (command.isBlank() || command.indexOf(0) >= 0) {
+            throw new IllegalArgumentException("Enter a command.");
+        }
+        return new ProcessBuilder("sh", "-c", command);
+    }
+
+    private boolean isLocal() {
+        return LOCAL.equals(transport);
+    }
+
+    /** Killing a local shell can leave its children running, so stop them too. */
+    private void destroy(Process child) {
+        var children = "sh".equals(command.command().getFirst())
+                ? child.descendants().toList()
+                : List.<ProcessHandle>of();
+        child.toHandle().destroyForcibly();
+        children.forEach(ProcessHandle::destroyForcibly);
+    }
+
     public static TextLogSource docker(String name, ProcessBuilder builder, Consumer<String> status) {
         return new TextLogSource(name, builder.redirectErrorStream(true), status, null, "Docker");
     }
@@ -259,7 +286,7 @@ public final class TextLogSource {
         this.command = command;
         this.status = status;
         setName(name);
-        int separator = isKubernetes() ? -1 : name.lastIndexOf('@');
+        int separator = isKubernetes() || isLocal() ? -1 : name.lastIndexOf('@');
         source = sessionLabel(separator < 0 ? name : "SSH " + name.substring(separator + 1));
     }
 
@@ -297,7 +324,8 @@ public final class TextLogSource {
 
     /** Compare source details privately. Display names can collide or change. */
     public boolean matchesOpenSource(TextLogSource requested, boolean fromPicker) {
-        if (!transport.equals(requested.transport) || (!fromPicker && !"SSH".equals(transport) && !isKubernetes()))
+        if (!transport.equals(requested.transport)
+                || (!fromPicker && !"SSH".equals(transport) && !isLocal() && !isKubernetes()))
             return false;
         if (layout != requested.layout
                 && (layout == null
@@ -362,7 +390,7 @@ public final class TextLogSource {
         }
         if (command != null || streams != null) {
             if (dockerPosition == null) dockerOutput = 0;
-            streamStatus = isJournal() ? "SSH connecting" : transport + " running";
+            streamStatus = transport + (isJournal() ? " connecting" : " running");
         }
         started = true;
         worker = new Thread(this::read, "Chainsaw text reader");
@@ -375,7 +403,7 @@ public final class TextLogSource {
             worker.interrupt();
             worker = null;
             if (process != null) {
-                process.toHandle().destroyForcibly();
+                destroy(process);
                 process = null;
             }
             if (command != null || streams != null) {
@@ -439,6 +467,8 @@ public final class TextLogSource {
                     if (isKubernetes())
                         throw new IOException("kubectl logs exited with status " + exit
                                 + ". Check pod availability and permission to read logs.");
+                    if (isLocal())
+                        throw new IOException("Command exited with status " + exit + ". Check the command and access.");
                     throw new IOException("SSH exited with status " + exit + ". Check the host, key and command.");
                 }
             }
@@ -522,7 +552,7 @@ public final class TextLogSource {
             List<String> args = command.command();
             String original = args.get(args.size() - 1);
             ProcessBuilder next = journalCommand.apply(before == null ? original : resumeCommand(original, before));
-            readerStatus(attempt == 0 ? "SSH connecting" : "SSH connecting · retry " + attempt);
+            readerStatus(transport + (attempt == 0 ? " connecting" : " connecting · retry " + attempt));
             int exit;
             try {
                 exit = readCommand(new Lines(), next);
@@ -530,6 +560,8 @@ public final class TextLogSource {
                 if (Thread.currentThread().isInterrupted()) {
                     throw new InterruptedException();
                 }
+                // Retrying helps a lost connection, but not a local command that cannot start.
+                if (isLocal()) throw ex;
                 exit = 255;
             }
             if (exit != 0 && exit != 255) {
@@ -539,7 +571,7 @@ public final class TextLogSource {
                 attempt = 0;
             }
             int seconds = retrySeconds(++attempt);
-            readerStatus("SSH disconnected · retry " + attempt + " in " + seconds + "s");
+            readerStatus(transport + " disconnected · retry " + attempt + " in " + seconds + "s");
             Thread.sleep(seconds * 1000L);
         }
     }
@@ -588,7 +620,7 @@ public final class TextLogSource {
             return child.waitFor();
         } finally {
             if (child.isAlive()) {
-                child.destroyForcibly();
+                destroy(child);
             }
         }
     }
@@ -743,9 +775,10 @@ public final class TextLogSource {
                             cursor = batchCursor;
                             String receipt = " · last received "
                                     + java.time.LocalTime.now().withNano(0);
-                            if (!receipt.equals(lastReceipt) || !"SSH running".equals(streamStatus)) {
+                            String running = transport + " running";
+                            if (!receipt.equals(lastReceipt) || !running.equals(streamStatus)) {
                                 lastReceipt = receipt;
-                                streamStatus = "SSH running";
+                                streamStatus = running;
                                 status.accept(getStreamStatus());
                             }
                         }

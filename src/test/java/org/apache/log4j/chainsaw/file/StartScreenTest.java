@@ -314,7 +314,14 @@ public class StartScreenTest {
             assertEquals("New Tab", tabs.getTitleAt(0));
             var start = (Container) tabs.getComponentAt(0);
             for (String name : new String[] {
-                "Open file", "Docker", "Kubernetes", "SSH", "Open snapshot", "Saved checkout", "Open investigation…"
+                "Open file",
+                "Docker",
+                "Kubernetes",
+                "SSH",
+                "This Machine",
+                "Open snapshot",
+                "Saved checkout",
+                "Open investigation…"
             }) {
                 var button = find(start, name);
                 assertNotNull(name, button);

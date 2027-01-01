@@ -53,12 +53,13 @@ public final class StartPanel extends JScrollPane {
         content.add(brand);
         content.add(Box.createVerticalStrut(22));
 
-        var actions = new JPanel(new GridLayout(1, 4, 10, 0));
+        var actions = new JPanel(new GridLayout(1, 5, 10, 0));
         open = source("Open file", ToolbarIcon.OPEN, files.getLog4JFileOpenAction());
         actions.add(open);
         actions.add(source("Docker", ToolbarIcon.CONTAINER, files.docker));
         actions.add(source("Kubernetes", ToolbarIcon.KUBERNETES, files.kubernetes));
         actions.add(source("SSH", ToolbarIcon.TERMINAL, files.ssh));
+        actions.add(source("This Machine", ToolbarIcon.TERMINAL, files.localhost));
         content.add(actions);
         content.add(Box.createVerticalStrut(6));
 

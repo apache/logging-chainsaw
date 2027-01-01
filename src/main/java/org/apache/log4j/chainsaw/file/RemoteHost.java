@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.apache.log4j.chainsaw.source.TextLogSource;
 
-record RemoteHost(String host, Path identity) {
+record RemoteHost(String host, Path identity) implements LogHost {
     private static final Pattern UNIT = Pattern.compile("[a-zA-Z0-9_@.:\\\\-]+\\.service");
 
     RemoteHost {
@@ -39,7 +39,8 @@ record RemoteHost(String host, Path identity) {
         }
     }
 
-    ProcessBuilder command(String cmd) {
+    @Override
+    public ProcessBuilder command(String cmd) {
         var builder = TextLogSource.sshCommand(host, cmd, identity);
         builder.command().addAll(1, List.of("-o", "ControlMaster=no", "-o", "ControlPath=none"));
         return builder;
@@ -51,7 +52,7 @@ record RemoteHost(String host, Path identity) {
 
     static String tail(String path) {
         if (!path.startsWith("/") || path.chars().anyMatch(Character::isISOControl)) {
-            throw new IllegalArgumentException("Enter an absolute file path on the remote host.");
+            throw new IllegalArgumentException("Enter an absolute file path.");
         }
         return "tail -n 250 -F -- " + quote(path);
     }
@@ -69,11 +70,5 @@ record RemoteHost(String host, Path identity) {
                 .distinct()
                 .sorted()
                 .toList();
-    }
-
-    List<String> services(boolean user) throws java.io.IOException, InterruptedException {
-        String cmd = "systemctl " + (user ? "--user " : "")
-                + "list-units --type=service --state=running --no-legend --no-pager --plain --full";
-        return units(SourceDiscovery.list(command(cmd), "Cannot list services. Check systemd and the account."));
     }
 }

@@ -35,13 +35,13 @@ final class DockerBookmark {
 
     static final class Container {
         final String id, name, image, state, project, service;
-        final RemoteHost remote;
+        final LogHost remote;
 
         Container(String row) throws IOException {
             this(row, null);
         }
 
-        Container(String row, RemoteHost remote) throws IOException {
+        Container(String row, LogHost remote) throws IOException {
             this.remote = remote;
             String[] parts = row.split("\\t", -1);
             if (parts.length != 6 || !parts[0].matches("[a-f0-9]{6,64}") || parts[1].isBlank())
@@ -166,11 +166,11 @@ final class DockerBookmark {
         return containers(builder, null);
     }
 
-    static List<Container> running(RemoteHost host) throws IOException, InterruptedException {
+    static List<Container> running(LogHost host) throws IOException, InterruptedException {
         return containers(host.command("docker ps --no-trunc --format " + RemoteHost.quote(FORMAT)), host);
     }
 
-    static List<Container> containers(ProcessBuilder builder, RemoteHost host)
+    static List<Container> containers(ProcessBuilder builder, LogHost host)
             throws IOException, InterruptedException {
         List<Container> containers = new ArrayList<>();
         for (String row :
