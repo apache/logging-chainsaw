@@ -38,6 +38,7 @@ public class FileMenu extends JMenu {
     final Action ssh;
     final Action docker;
     final Action kubernetes;
+    final Action localhost;
     private final Action exitAction;
     private final Action loadLog4JAction;
     private final JMenuItem closeTab;
@@ -141,6 +142,12 @@ public class FileMenu extends JMenu {
             }
         };
         add(kubernetes);
+        localhost = new AbstractAction("Open local logs…") {
+            public void actionPerformed(ActionEvent e) {
+                openLocalDialog(logUI, null);
+            }
+        };
+        add(localhost);
         add(new AbstractAction("Open with Java Layout…") {
             public void actionPerformed(ActionEvent e) {
                 openWithLayout(logUI);
@@ -236,6 +243,10 @@ public class FileMenu extends JMenu {
         new SshSources(layout, bookmarks.hosts()).showDialog(logUI, bookmarks);
     }
 
+    private void openLocalDialog(LogUI logUI, JavaLayout layout) {
+        new LocalSources(layout).showDialog(logUI);
+    }
+
     private void buildMRUMenu(JMenu menu, LogUI ui) {
         menu.removeAll();
         for (var entry : ui.recentFiles().entries()) {
@@ -253,6 +264,7 @@ public class FileMenu extends JMenu {
         menu.add(docker);
         menu.add(kubernetes);
         menu.add(ssh);
+        menu.add(localhost);
         menu.addSeparator();
         menu.add(investigations);
         return menu;

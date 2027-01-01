@@ -27,7 +27,13 @@ final class SourceDiscovery {
     private SourceDiscovery() {}
 
     static String[] list(ProcessBuilder builder, String failure) throws IOException, InterruptedException {
-        return list(builder, failure, builder.command().getFirst().equals("ssh") ? "SSH" : "Docker");
+        String tool =
+                switch (builder.command().getFirst()) {
+                    case "ssh" -> "SSH";
+                    case "sh" -> "sh";
+                    default -> "Docker";
+                };
+        return list(builder, failure, tool);
     }
 
     static String[] list(ProcessBuilder builder, String failure, String tool) throws IOException, InterruptedException {
@@ -64,18 +70,22 @@ final class SourceDiscovery {
             if (process.exitValue() != 0) {
                 String diagnostic = errors.get(2, TimeUnit.SECONDS);
                 if ("kubectl".equals(tool)) throw new IOException(failure);
-                if (diagnostic.contains("host key verification failed")
-                        || diagnostic.contains("remote host identification has changed"))
+                boolean local = "sh".equals(tool);
+                if (!local
+                        && (diagnostic.contains("host key verification failed")
+                                || diagnostic.contains("remote host identification has changed")))
                     throw new IOException("SSH could not verify the host key. Verify it before retrying.");
-                if (diagnostic.contains("permission denied (")
-                        || diagnostic.contains("could not resolve hostname")
-                        || process.exitValue() == 255)
+                if (!local
+                        && (diagnostic.contains("permission denied (")
+                                || diagnostic.contains("could not resolve hostname")
+                                || process.exitValue() == 255))
                     throw new IOException("SSH connection failed. Check the host, account and SSH key.");
                 if (diagnostic.contains("permission denied")
                         && (diagnostic.contains("docker") || diagnostic.contains("while trying to connect")))
                     throw new IOException("Docker denied permission. Check your access to this context.");
                 if (diagnostic.contains("docker: command not found") || diagnostic.contains("docker: not found"))
-                    throw new IOException("Docker is missing from the remote PATH.");
+                    throw new IOException(
+                            local ? "Docker is missing from PATH." : "Docker is missing from the remote PATH.");
                 if (diagnostic.contains("cannot connect to the docker daemon at unix:"))
                     throw new IOException("Docker daemon unavailable. Check the selected socket or Desktop context.");
                 throw new IOException(failure);

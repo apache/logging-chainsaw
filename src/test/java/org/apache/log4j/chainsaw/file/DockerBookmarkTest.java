@@ -246,7 +246,7 @@ public class DockerBookmarkTest {
         await(() -> picker.open.isEnabled());
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             var selected = picker.selected();
-            assertEquals("dev@work", selected.remote.host());
+            assertEquals("dev@work", ((RemoteHost) selected.remote).host());
             var args = picker.temporary().reader(command, selected).command();
             assertTrue(args.contains("ControlPath=none"));
             assertEquals("docker logs --tail 250 --timestamps --follow abc123", args.getLast());

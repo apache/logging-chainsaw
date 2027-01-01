@@ -202,6 +202,14 @@ settings. Entries labelled **Bookmark** come from those bookmarks.
 - **Custom command** runs the command you enter on the remote host. Use
   trusted commands only. Keep passwords out of the command.
 
+## Follow a source on this computer
+
+Select **This Machine** in a new tab or **File → Open local logs…**. The sources
+match those available [over SSH](#follow-a-linux-source-over-ssh), but the commands
+run on this computer as your account. Select **List** to show running services
+or containers. This needs a POSIX `sh` on the PATH. Services and journals also
+need systemd. Local sources cannot be saved as bookmarks from this dialog.
+
 ## Read container output
 
 Chainsaw recognises Compose prefixes such as `api-1 | ` in files and streams.
