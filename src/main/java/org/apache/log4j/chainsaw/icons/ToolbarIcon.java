@@ -27,6 +27,7 @@ public enum ToolbarIcon implements Icon {
     OPEN("Open and follow"),
     CONTAINER("Docker"),
     KUBERNETES("Kubernetes"),
+    AWS("AWS"),
     TERMINAL("SSH"),
     STOP("Stop reading"),
     UNDOCK("Undock tab"),
@@ -107,6 +108,12 @@ public enum ToolbarIcon implements Icon {
                     line(g, 9, 7, 5, 13);
                     line(g, 11, 7, 15, 13);
                     line(g, 7, 16, 13, 16);
+                    break;
+                case AWS:
+                    g.drawArc(2, 9, 8, 8, 90, 180);
+                    g.drawArc(5, 3, 10, 10, 20, 160);
+                    g.drawArc(10, 7, 8, 10, -90, 180);
+                    line(g, 6, 17, 14, 17);
                     break;
                 case TERMINAL:
                     g.drawRoundRect(1, 3, 18, 14, 3, 3);

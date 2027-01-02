@@ -44,9 +44,10 @@ final class BookmarkLibrary {
         JournalBookmark journal;
         DockerBookmark docker;
         Kubernetes.Selection kubernetes;
+        CloudWatchLogs.Target cloudWatch;
 
         boolean available() {
-            return file != null || journal != null || docker != null || kubernetes != null;
+            return file != null || journal != null || docker != null || kubernetes != null || cloudWatch != null;
         }
 
         Path file;
@@ -98,6 +99,12 @@ final class BookmarkLibrary {
                 type = "Kubernetes";
                 target = kubernetes.label();
                 follow = true;
+            } else if (directory.equals("aws")) {
+                cloudWatch = new CloudWatchLogs.Target(
+                        fields.getProperty("region"), fields.getProperty("group"), fields.getProperty("stream"));
+                type = "AWS";
+                target = cloudWatch.label();
+                follow = true;
             } else if (directory.equals("docker")) {
                 docker = DockerBookmark.load(parent, name);
                 type = "Docker";
@@ -117,7 +124,7 @@ final class BookmarkLibrary {
 
     List<Entry> entries() {
         var entries = new ArrayList<Entry>();
-        for (String directory : List.of("journals", "docker", "files", "kubernetes")) {
+        for (String directory : List.of("journals", "docker", "files", "kubernetes", "aws")) {
             var records = root.resolve(directory).toFile().listFiles((dir, name) -> name.endsWith(".properties"));
             if (records == null) continue;
             for (var record : records) {
@@ -168,6 +175,18 @@ final class BookmarkLibrary {
         }
         try (var out = Files.newOutputStream(directory.resolve(name + ".properties"), StandardOpenOption.CREATE_NEW)) {
             fields.store(out, "Chainsaw Kubernetes");
+        }
+    }
+
+    void addCloudWatch(String name, CloudWatchLogs.Target query) throws IOException {
+        JournalBookmark.validateName(name);
+        var directory = Files.createDirectories(root.resolve("aws"));
+        var fields = new Properties();
+        fields.setProperty("region", query.region());
+        fields.setProperty("group", query.group());
+        fields.setProperty("stream", query.stream());
+        try (var out = Files.newOutputStream(directory.resolve(name + ".properties"), StandardOpenOption.CREATE_NEW)) {
+            fields.store(out, "Chainsaw AWS CloudWatch log stream");
         }
     }
 

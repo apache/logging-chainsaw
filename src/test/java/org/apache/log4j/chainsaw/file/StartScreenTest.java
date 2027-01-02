@@ -314,7 +314,14 @@ public class StartScreenTest {
             assertEquals("New Tab", tabs.getTitleAt(0));
             var start = (Container) tabs.getComponentAt(0);
             for (String name : new String[] {
-                "Open file", "Docker", "Kubernetes", "SSH", "Open snapshot", "Saved checkout", "Open investigation…"
+                "Open file",
+                "Docker",
+                "Kubernetes",
+                "AWS",
+                "SSH",
+                "Open snapshot",
+                "Saved checkout",
+                "Open investigation…"
             }) {
                 var button = find(start, name);
                 assertNotNull(name, button);
@@ -451,6 +458,7 @@ public class StartScreenTest {
             var menu = ui.getJMenuBar().getMenu(0).getPopupMenu();
             assertNotNull(find(menu, "Save investigation…"));
             assertNotNull(find(menu, "Open Kubernetes logs…"));
+            assertNotNull(find(menu, "Follow AWS CloudWatch log stream…"));
             assertNotNull(find(menu, "Open investigation…"));
         });
     }
@@ -559,6 +567,29 @@ public class StartScreenTest {
                 assertEquals(1, ui.getSources().size());
             } finally {
                 ui.sourcePanels().forEach(ui::closeTab);
+            }
+        });
+    }
+
+    @Test
+    public void awsInvestigationKeepsTheBookmarkOffline() throws Exception {
+        var target = new CloudWatchLogs.Target("eu-west-1", "/shop/api", "api-1");
+        new BookmarkLibrary(SettingsManager.getSettingsDirectory().toPath()).addCloudWatch("Shop API", target);
+        SwingUtilities.invokeAndWait(() -> {
+            var menu = new JournalBookmarksMenu(ui);
+            var source = new CloudWatchLogs(() -> new ProcessBuilder("aws")).stream(target, ui::streamStatus);
+            source.setBookmarkName("Shop API");
+            var panel = ui.addSource(source);
+            try {
+                var views = InvestigationPanel.capture(ui);
+                assertEquals("AWS", views.getFirst().kind().name());
+                assertEquals("Shop API", views.getFirst().target());
+                var preview = new InvestigationPanel(ui, menu, views);
+                assertTrue(preview.choices.getFirst().isEnabled());
+                assertTrue(menu.saved().stream().anyMatch(e -> e.cloudWatch != null && e.available()));
+                assertFalse(source.isRunning());
+            } finally {
+                ui.closeTab(panel);
             }
         });
     }

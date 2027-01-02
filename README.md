@@ -90,7 +90,7 @@ Use **Ctrl+Shift+T** (**⌘⇧T** on macOS) to toggle the logger sidebar.
 
 Select **Open file** or drop files onto the tab to follow new lines.
 Select **Open snapshot** to read a file once. Use **Open ▾** on the toolbar
-to access files, Docker, Kubernetes and SSH from any tab.
+to access files, Docker, Kubernetes, an AWS CloudWatch log stream and SSH from any tab.
 
 To try Chainsaw without a running service, select **Open snapshot** and open
 [`spring-boot.log`](src/test/resources/org/apache/log4j/chainsaw/source/spring-boot.log).
@@ -114,7 +114,7 @@ The preview does not start a connection.
 ## Open bookmarks
 
 Select **Bookmarks → Open bookmarks…** or press **Ctrl+Shift+B** (**⌘⇧B** on macOS).
-Select **Add source** to save a local file, SSH journal, Docker container or Kubernetes pod.
+Select **Add source** to save a local file, SSH journal, Docker container, Kubernetes pod or AWS CloudWatch log stream.
 For a file, keep **Follow new lines** selected to read new entries as they arrive.
 
 Search by name, host or path. Click a source to open it. Click its star to
@@ -249,6 +249,27 @@ name every ten seconds. The selected pod supplies the container name. Only
 matching pods contribute events. A bookmark saves the label and container
 instead of the current pod names. If more than eight containers match, use a
 narrower label. Close the tab to stop discovery and all its readers.
+
+## Follow an AWS CloudWatch log stream
+
+Install the [AWS CLI](https://aws.amazon.com/cli/) on the PATH used by Chainsaw
+and configure its login.
+
+1. Select **AWS** in a new tab or **File → Follow AWS CloudWatch log stream…**.
+2. Enter the Region, the log group and the log stream.
+3. Choose **Follow stream** or **Bookmark and open…**.
+
+Chainsaw runs `aws logs tail <group> --region <region> --log-stream-names
+<stream> --since 5m --follow --format detailed`. It starts five minutes back
+and follows new lines. Each event has a **STREAM** property. Chainsaw uses the
+CloudWatch time when the application line has no timestamp. A stack trace stays
+with its exception.
+
+Stop or close the tab to end the command. If the command fails, the tab stops
+and the status bar shows the `aws` exit status. Chainsaw does not retry.
+
+A bookmark stores the Region, the log group and the log stream. It uses the
+local AWS CLI login when reopened.
 
 ## Open Docker logs
 
