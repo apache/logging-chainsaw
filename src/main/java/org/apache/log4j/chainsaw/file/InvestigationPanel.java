@@ -134,6 +134,7 @@ final class InvestigationPanel extends JPanel {
             Kind kind;
             if (file != null) kind = Kind.FILE;
             else if (source.isKubernetes()) kind = Kind.KUBERNETES;
+            else if (source.isGitHub()) kind = Kind.GITHUB;
             else if (source.isDocker()) kind = Kind.DOCKER;
             else kind = Kind.SSH;
             String target = file != null ? file.toAbsolutePath().normalize().toString() : source.bookmarkName();
@@ -175,6 +176,7 @@ final class InvestigationPanel extends JPanel {
                     .filter(e -> e.name.equals(view.target())
                             && (view.kind() == Kind.SSH && e.journal != null
                                     || view.kind() == Kind.KUBERNETES && e.kubernetes != null
+                                    || view.kind() == Kind.GITHUB && e.githubJob != null
                                     || view.kind() == Kind.DOCKER && e.docker != null))
                     .findFirst()
                     .orElse(null);
@@ -214,6 +216,8 @@ final class InvestigationPanel extends JPanel {
                         apply(ui.openLogFile(file, view.follow(), layout), view, colors);
                     } else if (entry.kubernetes != null) {
                         apply(bookmarks.connectKubernetes(entry.kubernetes, entry.name), view, colors);
+                    } else if (entry.githubJob != null) {
+                        apply(bookmarks.connectGitHubJob(entry.githubJob, entry.name), view, colors);
                     } else if (entry.journal != null) {
                         apply(bookmarks.connect(entry.journal), view, colors);
                     } else {

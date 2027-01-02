@@ -32,7 +32,8 @@ final class Investigation {
         FILE,
         SSH,
         DOCKER,
-        KUBERNETES
+        KUBERNETES,
+        GITHUB
     }
 
     record Highlight(String expression, int background, int foreground) {}

@@ -38,6 +38,7 @@ public class FileMenu extends JMenu {
     final Action ssh;
     final Action docker;
     final Action kubernetes;
+    final Action githubJob;
     private final Action exitAction;
     private final Action loadLog4JAction;
     private final JMenuItem closeTab;
@@ -141,6 +142,12 @@ public class FileMenu extends JMenu {
             }
         };
         add(kubernetes);
+        githubJob = new AbstractAction("Open GitHub Actions job…") {
+            public void actionPerformed(ActionEvent e) {
+                bookmarks.openGitHubJob();
+            }
+        };
+        add(githubJob);
         add(new AbstractAction("Open with Java Layout…") {
             public void actionPerformed(ActionEvent e) {
                 openWithLayout(logUI);
@@ -252,6 +259,7 @@ public class FileMenu extends JMenu {
         menu.addSeparator();
         menu.add(docker);
         menu.add(kubernetes);
+        menu.add(githubJob);
         menu.add(ssh);
         menu.addSeparator();
         menu.add(investigations);

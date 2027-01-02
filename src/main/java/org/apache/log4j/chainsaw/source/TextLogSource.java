@@ -245,6 +245,15 @@ public final class TextLogSource {
         return "Kubernetes".equals(transport);
     }
 
+    /** Read the log of one completed GitHub Actions job. The command ends when the log is read. */
+    public static TextLogSource githubJob(String name, ProcessBuilder command, Consumer<String> status) {
+        return new TextLogSource(name, command, status, null, "GitHub");
+    }
+
+    public boolean isGitHub() {
+        return "GitHub".equals(transport);
+    }
+
     private TextLogSource(
             String name,
             ProcessBuilder command,
@@ -259,7 +268,7 @@ public final class TextLogSource {
         this.command = command;
         this.status = status;
         setName(name);
-        int separator = isKubernetes() ? -1 : name.lastIndexOf('@');
+        int separator = isKubernetes() || isGitHub() ? -1 : name.lastIndexOf('@');
         source = sessionLabel(separator < 0 ? name : "SSH " + name.substring(separator + 1));
     }
 
@@ -273,7 +282,7 @@ public final class TextLogSource {
         if (file != null) {
             return file.toAbsolutePath().toString();
         }
-        if (isDocker() || isKubernetes()) return getName();
+        if (isDocker() || isKubernetes() || isGitHub()) return getName();
         // Never display the complete command. It can contain credentials.
         List<String> args = command.command();
         String remote = args.get(args.size() - 1).trim();
@@ -297,8 +306,8 @@ public final class TextLogSource {
 
     /** Compare source details privately. Display names can collide or change. */
     public boolean matchesOpenSource(TextLogSource requested, boolean fromPicker) {
-        if (!transport.equals(requested.transport) || (!fromPicker && !"SSH".equals(transport) && !isKubernetes()))
-            return false;
+        if (!transport.equals(requested.transport)
+                || (!fromPicker && !"SSH".equals(transport) && !isKubernetes() && !isGitHub())) return false;
         if (layout != requested.layout
                 && (layout == null
                         || requested.layout == null
@@ -353,7 +362,7 @@ public final class TextLogSource {
     }
 
     public boolean isLive() {
-        return follow || command != null || streams != null;
+        return follow || (command != null && !isGitHub()) || streams != null;
     }
 
     public synchronized void start() {
@@ -436,6 +445,9 @@ public final class TextLogSource {
                         throw new IOException(
                                 "Docker logs exited with status " + exit + ". Check the container and Docker access.");
                     }
+                    if (isGitHub())
+                        throw new IOException("gh run view exited with status " + exit
+                                + ". Check that the job has finished, the repository, the job ID and your access.");
                     if (isKubernetes())
                         throw new IOException("kubectl logs exited with status " + exit
                                 + ". Check pod availability and permission to read logs.");
@@ -548,9 +560,15 @@ public final class TextLogSource {
         if (worker != Thread.currentThread()) {
             throw new InterruptedException();
         }
-        Process child = builder.redirectError(
-                        isKubernetes() ? ProcessBuilder.Redirect.DISCARD : ProcessBuilder.Redirect.INHERIT)
-                .start();
+        builder.redirectError(
+                isKubernetes() || isGitHub() ? ProcessBuilder.Redirect.DISCARD : ProcessBuilder.Redirect.INHERIT);
+        Process child;
+        try {
+            child = builder.start();
+        } catch (IOException missing) {
+            if (isGitHub()) throw new IOException("Cannot start gh. Check that the GitHub CLI is on PATH.", missing);
+            throw missing;
+        }
         try {
             synchronized (this) {
                 if (worker != Thread.currentThread()) {
@@ -623,6 +641,51 @@ public final class TextLogSource {
         }
 
         private final Thread owner = Thread.currentThread();
+        private String job;
+        private String step;
+
+        private int find(byte[] bytes, int value, int start, int end) {
+            for (int i = Math.max(start, 0); i < end; i++) {
+                if (bytes[i] == value) return i;
+            }
+            return -1;
+        }
+
+        private void tagStep() {
+            if (job == null) return;
+            for (ChainsawLoggingEvent event : events) {
+                if (event.getProperty("JOB") == null) {
+                    event.setProperty("JOB", job);
+                    event.setProperty("STEP", step);
+                }
+            }
+        }
+
+        /** Remove the job, step and time that gh writes before the log text. Other lines stay whole. */
+        private int decodeStep(byte[] bytes, int start, int end) {
+            int first = find(bytes, '\t', start, end);
+            int second = first < 0 ? -1 : find(bytes, '\t', first + 1, end);
+            if (second < 0) return start;
+            int space = find(bytes, ' ', second + 1, end);
+            int stop = space < 0 ? end : space;
+            try {
+                stepTime = java.time.Instant.parse(
+                        new String(bytes, second + 1, stop - second - 1, java.nio.charset.StandardCharsets.US_ASCII));
+            } catch (java.time.format.DateTimeParseException unrecognised) {
+                return start;
+            }
+            String nextJob = new String(bytes, start, first - start, java.nio.charset.StandardCharsets.UTF_8);
+            String nextStep = new String(bytes, first + 1, second - first - 1, java.nio.charset.StandardCharsets.UTF_8);
+            if (!nextJob.equals(job) || !nextStep.equals(step)) {
+                parser.finish(events);
+                tagStep();
+                job = nextJob;
+                step = nextStep;
+            }
+            return Math.min(stop + 1, end);
+        }
+
+        private java.time.Instant stepTime;
 
         void accept(byte[] bytes, int count) throws IOException, InterruptedException {
             if (owner.isInterrupted()) {
@@ -691,6 +754,11 @@ public final class TextLogSource {
                 recorded = java.time.Instant.parse(time);
                 start += 31;
             }
+            if (isGitHub()) {
+                stepTime = null;
+                start = decodeStep(bytes, start, end);
+                recorded = stepTime;
+            }
             receivedLine = true;
             int before = events.size();
             JavaLayout selected = layout;
@@ -719,6 +787,7 @@ public final class TextLogSource {
             if (events.isEmpty()) {
                 return;
             }
+            tagStep();
             for (ChainsawLoggingEvent event : events) {
                 if (isDocker()) {
                     observed |= event.m_logger == null || event.m_logger.isBlank() ? WITHOUT_LOGGER : WITH_LOGGER;
