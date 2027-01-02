@@ -35,6 +35,7 @@ public final class JournalBookmarksMenu extends JMenu {
     private final BookmarkLibrary library = new BookmarkLibrary(directory.getParent());
     private final DockerMenu docker;
     private final Kubernetes kube = new Kubernetes(() -> new ProcessBuilder("kubectl"));
+    private final GitHubJob github = new GitHubJob(() -> new ProcessBuilder("gh"));
 
     public JournalBookmarksMenu(LogUI ui) {
         super("Bookmarks");
@@ -85,6 +86,50 @@ public final class JournalBookmarksMenu extends JMenu {
         return ui.openRemoteLog(source);
     }
 
+    void openGitHubJob() {
+        var dialog = new JDialog(ui, "Open GitHub Actions job", true);
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        var picker = new GitHubJobPicker();
+        picker.open.addActionListener(e -> {
+            var target = picker.target();
+            if (target == null) return;
+            dialog.dispose();
+            connectGitHubJob(target, null);
+        });
+        picker.save.addActionListener(e -> {
+            var target = picker.target();
+            if (target == null) return;
+            String name = JOptionPane.showInputDialog(
+                    dialog, "Bookmark name", "Bookmark GitHub Actions job", JOptionPane.PLAIN_MESSAGE);
+            if (name == null) return;
+            name = name.strip();
+            try {
+                library.addGitHubJob(name, target);
+                refresh();
+                dialog.dispose();
+                connectGitHubJob(target, name);
+            } catch (FileAlreadyExistsException ex) {
+                error("Choose a different GitHub bookmark name.");
+            } catch (IOException | IllegalArgumentException ex) {
+                error(ex.getMessage());
+            }
+        });
+        dialog.setContentPane(picker);
+        dialog.getRootPane()
+                .registerKeyboardAction(
+                        e -> dialog.dispose(), KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dialog.pack();
+        dialog.setMinimumSize(dialog.getSize());
+        dialog.setLocationRelativeTo(ui);
+        dialog.setVisible(true);
+    }
+
+    LogPanel connectGitHubJob(GitHubJob.Job target, String name) {
+        var source = github.stream(target, ui::streamStatus);
+        source.setBookmarkName(name);
+        return ui.openRemoteLog(source);
+    }
+
     public void openDockerLogs() {
         docker.create();
     }
@@ -117,7 +162,8 @@ public final class JournalBookmarksMenu extends JMenu {
         saved = library.entries();
         firePropertyChange("saved", previous, saved);
         for (var entry : saved) {
-            if (!entry.favourite && entry.journal == null && entry.kubernetes == null) continue;
+            if (!entry.favourite && entry.journal == null && entry.kubernetes == null && entry.githubJob == null)
+                continue;
             var item = add((entry.favourite ? "★  " : "") + entry.name + " · " + entry.type);
             item.setToolTipText(entry.target);
             item.setEnabled(entry.available());
@@ -134,6 +180,7 @@ public final class JournalBookmarksMenu extends JMenu {
     void open(BookmarkLibrary.Entry entry) {
         if (entry.journal != null) connect(entry.journal);
         else if (entry.kubernetes != null) connectKubernetes(entry.kubernetes, entry.name);
+        else if (entry.githubJob != null) connectGitHubJob(entry.githubJob, entry.name);
         else if (entry.docker != null) docker.discover(entry.docker.context, entry.docker);
         else ui.openLogFile(entry.file.toFile(), entry.follow);
     }
@@ -170,6 +217,10 @@ public final class JournalBookmarksMenu extends JMenu {
         menu.add("Kubernetes pod…").addActionListener(e -> {
             dialog.dispose();
             openKubernetesLogs();
+        });
+        menu.add("GitHub Actions job…").addActionListener(e -> {
+            dialog.dispose();
+            openGitHubJob();
         });
         dialog.setContentPane(panel);
         dialog.getRootPane()

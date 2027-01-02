@@ -90,7 +90,7 @@ Use **Ctrl+Shift+T** (**⌘⇧T** on macOS) to toggle the logger sidebar.
 
 Select **Open file** or drop files onto the tab to follow new lines.
 Select **Open snapshot** to read a file once. Use **Open ▾** on the toolbar
-to access files, Docker, Kubernetes and SSH from any tab.
+to access files, Docker, Kubernetes, a GitHub Actions job and SSH from any tab.
 
 To try Chainsaw without a running service, select **Open snapshot** and open
 [`spring-boot.log`](src/test/resources/org/apache/log4j/chainsaw/source/spring-boot.log).
@@ -114,7 +114,7 @@ The preview does not start a connection.
 ## Open bookmarks
 
 Select **Bookmarks → Open bookmarks…** or press **Ctrl+Shift+B** (**⌘⇧B** on macOS).
-Select **Add source** to save a local file, SSH journal, Docker container or Kubernetes pod.
+Select **Add source** to save a local file, SSH journal, Docker container, Kubernetes pod or GitHub Actions job.
 For a file, keep **Follow new lines** selected to read new entries as they arrive.
 
 Search by name, host or path. Click a source to open it. Click its star to
@@ -249,6 +249,28 @@ name every ten seconds. The selected pod supplies the container name. Only
 matching pods contribute events. A bookmark saves the label and container
 instead of the current pod names. If more than eight containers match, use a
 narrower label. Close the tab to stop discovery and all its readers.
+
+## Open a GitHub Actions job
+
+Install the [GitHub CLI](https://cli.github.com) on the PATH used by Chainsaw
+and sign in with an account that can read the repository.
+
+1. Select **GitHub** in a new tab or **File → Open GitHub Actions job…**.
+2. Enter the repository as `owner/name` and the numeric job ID.
+3. Choose **Open job** or **Bookmark and open…**.
+
+Chainsaw reads the log of the completed job once with
+`gh run view --job <id> --log --repo <owner/name>`. The tab is a snapshot. It
+does not follow the job and does not reconnect. Each event has a **JOB** and a
+**STEP** property for filtering, and its time is the time GitHub recorded for
+the line. A stack trace stays with its exception inside one step. A line
+without the GitHub prefix is shown unchanged.
+
+If the read fails, the tab stops and the status bar shows the `gh` exit status.
+Check that the job has finished, the repository, the job ID and your access.
+
+A bookmark stores the repository and the job ID. It uses the local `gh`
+sign-in when reopened.
 
 ## Open Docker logs
 

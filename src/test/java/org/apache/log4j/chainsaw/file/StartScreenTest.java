@@ -314,7 +314,14 @@ public class StartScreenTest {
             assertEquals("New Tab", tabs.getTitleAt(0));
             var start = (Container) tabs.getComponentAt(0);
             for (String name : new String[] {
-                "Open file", "Docker", "Kubernetes", "SSH", "Open snapshot", "Saved checkout", "Open investigation…"
+                "Open file",
+                "Docker",
+                "Kubernetes",
+                "GitHub",
+                "SSH",
+                "Open snapshot",
+                "Saved checkout",
+                "Open investigation…"
             }) {
                 var button = find(start, name);
                 assertNotNull(name, button);
@@ -451,6 +458,7 @@ public class StartScreenTest {
             var menu = ui.getJMenuBar().getMenu(0).getPopupMenu();
             assertNotNull(find(menu, "Save investigation…"));
             assertNotNull(find(menu, "Open Kubernetes logs…"));
+            assertNotNull(find(menu, "Open GitHub Actions job…"));
             assertNotNull(find(menu, "Open investigation…"));
         });
     }
@@ -559,6 +567,29 @@ public class StartScreenTest {
                 assertEquals(1, ui.getSources().size());
             } finally {
                 ui.sourcePanels().forEach(ui::closeTab);
+            }
+        });
+    }
+
+    @Test
+    public void githubInvestigationKeepsTheBookmarkOffline() throws Exception {
+        var target = new GitHubJob.Job("example/shop", "456");
+        new BookmarkLibrary(SettingsManager.getSettingsDirectory().toPath()).addGitHubJob("Failed build", target);
+        SwingUtilities.invokeAndWait(() -> {
+            var menu = new JournalBookmarksMenu(ui);
+            var source = new GitHubJob(() -> new ProcessBuilder("gh")).stream(target, ui::streamStatus);
+            source.setBookmarkName("Failed build");
+            var panel = ui.addSource(source);
+            try {
+                var views = InvestigationPanel.capture(ui);
+                assertEquals("GITHUB", views.getFirst().kind().name());
+                assertEquals("Failed build", views.getFirst().target());
+                var preview = new InvestigationPanel(ui, menu, views);
+                assertTrue(preview.choices.getFirst().isEnabled());
+                assertTrue(menu.saved().stream().anyMatch(e -> e.githubJob != null && e.available()));
+                assertFalse(source.isRunning());
+            } finally {
+                ui.closeTab(panel);
             }
         });
     }

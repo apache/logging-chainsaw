@@ -44,9 +44,10 @@ final class BookmarkLibrary {
         JournalBookmark journal;
         DockerBookmark docker;
         Kubernetes.Selection kubernetes;
+        GitHubJob.Job githubJob;
 
         boolean available() {
-            return file != null || journal != null || docker != null || kubernetes != null;
+            return file != null || journal != null || docker != null || kubernetes != null || githubJob != null;
         }
 
         Path file;
@@ -98,6 +99,11 @@ final class BookmarkLibrary {
                 type = "Kubernetes";
                 target = kubernetes.label();
                 follow = true;
+            } else if (directory.equals("github")) {
+                githubJob = new GitHubJob.Job(fields.getProperty("repository"), fields.getProperty("id"));
+                type = "GitHub";
+                target = githubJob.label();
+                follow = false;
             } else if (directory.equals("docker")) {
                 docker = DockerBookmark.load(parent, name);
                 type = "Docker";
@@ -117,7 +123,7 @@ final class BookmarkLibrary {
 
     List<Entry> entries() {
         var entries = new ArrayList<Entry>();
-        for (String directory : List.of("journals", "docker", "files", "kubernetes")) {
+        for (String directory : List.of("journals", "docker", "files", "kubernetes", "github")) {
             var records = root.resolve(directory).toFile().listFiles((dir, name) -> name.endsWith(".properties"));
             if (records == null) continue;
             for (var record : records) {
@@ -168,6 +174,17 @@ final class BookmarkLibrary {
         }
         try (var out = Files.newOutputStream(directory.resolve(name + ".properties"), StandardOpenOption.CREATE_NEW)) {
             fields.store(out, "Chainsaw Kubernetes");
+        }
+    }
+
+    void addGitHubJob(String name, GitHubJob.Job query) throws IOException {
+        JournalBookmark.validateName(name);
+        var directory = Files.createDirectories(root.resolve("github"));
+        var fields = new Properties();
+        fields.setProperty("repository", query.repository());
+        fields.setProperty("id", query.id());
+        try (var out = Files.newOutputStream(directory.resolve(name + ".properties"), StandardOpenOption.CREATE_NEW)) {
+            fields.store(out, "Chainsaw GitHub Actions job");
         }
     }
 
