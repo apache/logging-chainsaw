@@ -245,6 +245,15 @@ public final class TextLogSource {
         return "Kubernetes".equals(transport);
     }
 
+    /** Follow one CloudWatch log stream with {@code aws logs tail}. */
+    public static TextLogSource cloudWatch(String name, ProcessBuilder command, Consumer<String> status) {
+        return new TextLogSource(name, command, status, null, "AWS");
+    }
+
+    public boolean isCloudWatch() {
+        return "AWS".equals(transport);
+    }
+
     private TextLogSource(
             String name,
             ProcessBuilder command,
@@ -259,7 +268,7 @@ public final class TextLogSource {
         this.command = command;
         this.status = status;
         setName(name);
-        int separator = isKubernetes() ? -1 : name.lastIndexOf('@');
+        int separator = isKubernetes() || isCloudWatch() ? -1 : name.lastIndexOf('@');
         source = sessionLabel(separator < 0 ? name : "SSH " + name.substring(separator + 1));
     }
 
@@ -273,7 +282,7 @@ public final class TextLogSource {
         if (file != null) {
             return file.toAbsolutePath().toString();
         }
-        if (isDocker() || isKubernetes()) return getName();
+        if (isDocker() || isKubernetes() || isCloudWatch()) return getName();
         // Never display the complete command. It can contain credentials.
         List<String> args = command.command();
         String remote = args.get(args.size() - 1).trim();
@@ -297,8 +306,8 @@ public final class TextLogSource {
 
     /** Compare source details privately. Display names can collide or change. */
     public boolean matchesOpenSource(TextLogSource requested, boolean fromPicker) {
-        if (!transport.equals(requested.transport) || (!fromPicker && !"SSH".equals(transport) && !isKubernetes()))
-            return false;
+        if (!transport.equals(requested.transport)
+                || (!fromPicker && !"SSH".equals(transport) && !isKubernetes() && !isCloudWatch())) return false;
         if (layout != requested.layout
                 && (layout == null
                         || requested.layout == null
@@ -436,6 +445,9 @@ public final class TextLogSource {
                         throw new IOException(
                                 "Docker logs exited with status " + exit + ". Check the container and Docker access.");
                     }
+                    if (isCloudWatch())
+                        throw new IOException("aws logs tail exited with status " + exit
+                                + ". Check the region, the log group, the log stream and your access.");
                     if (isKubernetes())
                         throw new IOException("kubectl logs exited with status " + exit
                                 + ". Check pod availability and permission to read logs.");
@@ -548,9 +560,15 @@ public final class TextLogSource {
         if (worker != Thread.currentThread()) {
             throw new InterruptedException();
         }
-        Process child = builder.redirectError(
-                        isKubernetes() ? ProcessBuilder.Redirect.DISCARD : ProcessBuilder.Redirect.INHERIT)
-                .start();
+        builder.redirectError(
+                isKubernetes() || isCloudWatch() ? ProcessBuilder.Redirect.DISCARD : ProcessBuilder.Redirect.INHERIT);
+        Process child;
+        try {
+            child = builder.start();
+        } catch (IOException missing) {
+            if (isCloudWatch()) throw new IOException("Cannot start aws. Check that the AWS CLI is on PATH.", missing);
+            throw missing;
+        }
         try {
             synchronized (this) {
                 if (worker != Thread.currentThread()) {
@@ -623,6 +641,26 @@ public final class TextLogSource {
         }
 
         private final Thread owner = Thread.currentThread();
+        private String stream;
+        private java.time.Instant streamTime;
+
+        /** Remove the time and stream name that aws logs tail writes before the message. Other lines stay whole. */
+        private int decodeStream(byte[] bytes, int start, int end) {
+            int first = start;
+            while (first < end && bytes[first] != ' ') first++;
+            int second = first + 1;
+            while (second < end && bytes[second] != ' ') second++;
+            if (first >= end || second > end || second == first + 1) return start;
+            try {
+                streamTime = java.time.OffsetDateTime.parse(
+                                new String(bytes, start, first - start, java.nio.charset.StandardCharsets.US_ASCII))
+                        .toInstant();
+            } catch (java.time.format.DateTimeParseException unrecognised) {
+                return start;
+            }
+            stream = new String(bytes, first + 1, second - first - 1, java.nio.charset.StandardCharsets.UTF_8);
+            return Math.min(second + 1, end);
+        }
 
         void accept(byte[] bytes, int count) throws IOException, InterruptedException {
             if (owner.isInterrupted()) {
@@ -691,6 +729,11 @@ public final class TextLogSource {
                 recorded = java.time.Instant.parse(time);
                 start += 31;
             }
+            if (isCloudWatch()) {
+                streamTime = null;
+                start = decodeStream(bytes, start, end);
+                recorded = streamTime;
+            }
             receivedLine = true;
             int before = events.size();
             JavaLayout selected = layout;
@@ -726,6 +769,7 @@ public final class TextLogSource {
                 if (event.getProperty("SOURCE") == null) {
                     event.setProperty("SOURCE", source);
                 }
+                if (stream != null && event.getProperty("STREAM") == null) event.setProperty("STREAM", stream);
             }
             // Wait for this batch before reading more, so a fast producer cannot flood the event queue.
             List<ChainsawLoggingEvent> batch = List.copyOf(events);
